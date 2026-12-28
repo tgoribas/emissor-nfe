@@ -7,9 +7,10 @@ import { SefazController } from './sefaz.controller';
 import { CertificadoModule } from '../certificado/certificado.module';
 import { EmitenteModule } from '../emitente/emitente.module';
 import { TenantModule } from '../tenant/tenant.module';
+import { TributacaoModule } from '../tributacao/tributacao.module';
 
 @Module({
-  imports: [CertificadoModule, EmitenteModule, TenantModule],
+  imports: [CertificadoModule, EmitenteModule, TenantModule, TributacaoModule],
   controllers: [SefazController],
   providers: [
     SefazXmlBuilderService,
