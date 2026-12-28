@@ -42,24 +42,18 @@ body:json {
         "quantidadeComercial": 2,
         "valorUnitario": 50,
         "valorTotalBruto": 100,
-        "impostos": {
-          "icms": {
-            "origem": "0",
-            "cst": "102"
-          },
-          "pis": {
-            "cst": "07"
-          },
-          "cofins": {
-            "cst": "07"
-          }
-        }
+        "origem": "0",
+        "icmsCst": "102",
+        "pisCst": "07",
+        "cofinsCst": "07",
+        "ibsCbsCst": "000",
+        "ibsCbsClassificacaoTributaria": "000001",
+        "ibsCbsBaseCalculo": 100
       }
     ],
-    "pagamento": {
-      "formaPagamento": "01",
-      "valor": 100
-    },
+    "pagamentos": [
+      { "formaPagamento": "01", "valorPagamento": 100 }
+    ],
     "informacoesComplementares": "NF-e emitida em ambiente de homologacao via colecao Bruno"
   }
 }

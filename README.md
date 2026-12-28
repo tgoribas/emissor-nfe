@@ -238,6 +238,19 @@ Prefixo global: `/api/v1`
 | `GET` | `/api/v1/nfe/chave/:chaveAcesso` | `x-api-key` | Busca NF-e pela Chave de Acesso (44 dígitos) |
 | `GET` | `/api/v1/nfe` | `x-api-key` | Lista todas as notas fiscais do tenant |
 
+### IBS/CBS (Reforma Tributária)
+
+Para emitentes do Regime Normal, envie em cada item:
+
+| Campo | Obrigatório | Descrição |
+|---|---|---|
+| `ibsCbsClassificacaoTributaria` | Sim | cClassTrib, 6 dígitos |
+| `ibsCbsBaseCalculo` | Quando o CST é tributado | Base de cálculo de IBS/CBS |
+| `ibsCbsCst` | Não | Se enviado, é conferido com o cClassTrib |
+
+O emissor calcula alíquotas e valores. Se forem enviados e divergirem, a API responde 400.
+Atualize a tabela oficial com `npm run cclasstrib:atualizar` e revise o diff antes do commit.
+
 ### ⚡ Eventos Fiscais
 
 | Método | Rota | Autenticação | Descrição |
