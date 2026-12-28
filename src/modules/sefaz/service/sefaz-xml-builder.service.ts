@@ -2,9 +2,23 @@ import { Injectable } from '@nestjs/common';
 import { EmitirNfeDto, ItemNfeDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { AmbienteSefazEnum } from '../../emitente/enum/ambiente-sefaz.enum';
+import { formatarDataFiscal, parseDataFiscal } from '../../../common/utils/data-fiscal.util';
+import { IbsCbsService } from '../../tributacao/ibs-cbs.service';
+import { IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
+import { buildIbsCbsItemXml, buildIbsCbsTotalXml } from '../../tributacao/ibs-cbs.xml';
 
 @Injectable()
 export class SefazXmlBuilderService {
+  constructor(private readonly ibsCbsService: IbsCbsService) {}
+
+  /** Valida e calcula IBS/CBS. Lança BadRequestException se algum item for inválido. */
+  calcularIbsCbs(emitente: EmitenteEntity, dto: EmitirNfeDto): (IbsCbsItem | undefined)[] {
+    return this.ibsCbsService.calcularNota(dto, {
+      regimeTributario: emitente.regimeTributario || '3',
+      dataEmissao: formatarDataFiscal(parseDataFiscal(dto.dataEmissao)).slice(0, 10),
+    });
+  }
+
   /**
    * Constrói o XML da NF-e no padrão SEFAZ Layout 4.00
    */
@@ -22,16 +36,16 @@ export class SefazXmlBuilderService {
         (process.env.SEFAZ_DEFAULT_AMBIENTE as AmbienteSefazEnum) ||
         AmbienteSefazEnum.HOMOLOGACAO;
 
+    const ibsCbs = this.calcularIbsCbs(emitente, dto);
+
     const cUF = emitente.codigoMunicipioIbge.substring(0, 2);
     const cNF = chaveAcesso.substring(35, 43);
     const cDV = chaveAcesso.substring(43, 44);
 
-    const dataEmissao = dto.dataEmissao
-      ? new Date(dto.dataEmissao).toISOString().replace(/\.\d{3}Z$/, '-03:00')
-      : new Date().toISOString().replace(/\.\d{3}Z$/, '-03:00');
+    const dataEmissao = formatarDataFiscal(parseDataFiscal(dto.dataEmissao));
 
     const dataSaidaEntrada = dto.dataSaidaEntrada
-      ? new Date(dto.dataSaidaEntrada).toISOString().replace(/\.\d{3}Z$/, '-03:00')
+      ? formatarDataFiscal(parseDataFiscal(dto.dataSaidaEntrada))
       : dataEmissao;
 
     const tpNF = dto.tipoDocumento || '1';
@@ -75,7 +89,11 @@ export class SefazXmlBuilderService {
         totVProd += vProd;
 
         // Impostos do Item
-        const impostoXml = this.buildImpostoItemXml(item, emitente.regimeTributario);
+        const impostoXml = this.buildImpostoItemXml(
+          item,
+          emitente.regimeTributario,
+          buildIbsCbsItemXml(ibsCbs[index]),
+        );
 
         if (item.icmsBaseCalculo) totVBC += Number(item.icmsBaseCalculo);
         if (item.icmsValorTotal) totVICMS += Number(item.icmsValorTotal);
@@ -258,6 +276,7 @@ export class SefazXmlBuilderService {
         <vOutro>${vOutro.toFixed(2)}</vOutro>
         <vNF>${vNF.toFixed(2)}</vNF>
       </ICMSTot>
+      ${buildIbsCbsTotalXml(ibsCbs)}
     </total>
     ${transporteXml}
     ${cobrancaXml}
@@ -267,7 +286,11 @@ export class SefazXmlBuilderService {
 </NFe>`.trim();
   }
 
-  private buildImpostoItemXml(item: ItemNfeDto, regimeTributario?: string): string {
+  private buildImpostoItemXml(
+    item: ItemNfeDto,
+    regimeTributario?: string,
+    ibsCbsXml = '',
+  ): string {
     const orig = item.origem || '0';
     let icmsXml = '';
 
@@ -334,7 +357,7 @@ export class SefazXmlBuilderService {
       difalXml = `<ICMSUFDest><vBCUFDest>${Number(item.icmsBaseCalculoUfDestino || 0).toFixed(2)}</vBCUFDest><vBCFCPUFDest>${Number(item.fcpBaseCalculoUfDestino || 0).toFixed(2)}</vBCFCPUFDest><pFCPUFDest>${Number(item.fcpPercentualUfDestino || 0).toFixed(2)}</pFCPUFDest><pICMSUFDest>${Number(item.icmsAliquotaInternaUfDestino || 0).toFixed(2)}</pICMSUFDest><pICMSInterPart>${Number(item.icmsPercentualPartilha || 100).toFixed(2)}</pICMSInterPart><vFCPUFDest>${Number(item.fcpValorUfDestino || 0).toFixed(2)}</vFCPUFDest><vICMSUFDest>${Number(item.icmsValorUfDestino || 0).toFixed(2)}</vICMSUFDest><vICMSUFRemet>${Number(item.icmsValorUfRemetente || 0).toFixed(2)}</vICMSUFRemet></ICMSUFDest>`;
     }
 
-    return `<imposto>${icmsXml}${ipiXml}${pisXml}${cofinsXml}${difalXml}</imposto>`;
+    return `<imposto>${icmsXml}${ipiXml}${pisXml}${cofinsXml}${difalXml}${ibsCbsXml}</imposto>`;
   }
 
   private buildTransporteXml(transporte?: any): string {
@@ -499,7 +522,7 @@ export class SefazXmlBuilderService {
     sequenciaEvento: number,
     detalheEventoXml: string,
   ): string {
-    const dataHora = new Date().toISOString().replace(/\.\d{3}Z$/, '-03:00');
+    const dataHora = formatarDataFiscal(new Date());
     const idEvento = `ID${tipoEvento}${chaveAcesso}${String(sequenciaEvento).padStart(2, '0')}`;
 
     return `<?xml version="1.0" encoding="UTF-8"?>

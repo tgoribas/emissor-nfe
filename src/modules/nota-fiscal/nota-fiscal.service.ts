@@ -21,6 +21,7 @@ import { WebhookEventoEnum } from '../webhook/enum/webhook-evento.enum';
 import { TenantService } from '../tenant/tenant.service';
 import { EventoFiscalEntity } from '../evento-fiscal/entity/evento-fiscal.entity';
 import { TipoEventoFiscalEnum } from '../evento-fiscal/enum/tipo-evento-fiscal.enum';
+import { parseDataFiscal } from '../../common/utils/data-fiscal.util';
 
 @Injectable()
 export class NotaFiscalService {
@@ -92,8 +93,11 @@ export class NotaFiscalService {
     const serie = dto.serie || 1;
     const tipoEmissao = dto.tipoEmissao || TipoEmissaoNfeEnum.NORMAL;
     const codigoUf = emitente.codigoMunicipioIbge.substring(0, 2);
-    const dataEmissao = dto.dataEmissao ? new Date(dto.dataEmissao) : new Date();
+    const dataEmissao = parseDataFiscal(dto.dataEmissao);
     const codigoNumerico = Math.floor(10000000 + Math.random() * 90000000).toString();
+
+    // Recusa classificação inválida antes de consumir numeração
+    this.xmlBuilder.calcularIbsCbs(emitente, dto);
 
     // 1. Reserva atômica do número da nota
     const queryRunner = this.dataSource.createQueryRunner();
