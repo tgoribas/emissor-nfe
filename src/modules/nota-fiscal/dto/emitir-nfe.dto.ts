@@ -10,6 +10,7 @@ import {
   IsString,
   IsUUID,
   Length,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -74,6 +75,53 @@ export class DestinatarioDto {
   @IsString()
   @IsOptional()
   email?: string;
+}
+
+/** Local de entrega, quando é diferente do endereço do destinatário. */
+export class EntregaDto {
+  @IsString()
+  @IsOptional()
+  cpfCnpj?: string; // de quem recebe; sem ele, a nota usa o do destinatário
+
+  @IsString()
+  @Length(2, 60)
+  @IsOptional()
+  nome?: string; // de quem recebe, se não for o destinatário
+
+  @IsString()
+  @Length(2, 60)
+  logradouro: string;
+
+  @IsString()
+  @Length(1, 60)
+  numero: string;
+
+  @IsString()
+  @Length(1, 60)
+  @IsOptional()
+  complemento?: string;
+
+  @IsString()
+  @Length(2, 60)
+  bairro: string;
+
+  @Matches(/^\d{7}$/, { message: 'codigoMunicipioIbge deve ter 7 dígitos' })
+  codigoMunicipioIbge: string;
+
+  @IsString()
+  @Length(2, 60)
+  municipio: string;
+
+  @IsString()
+  @Length(2, 2)
+  uf: string;
+
+  @Matches(/^\d{5}-?\d{3}$/, { message: 'cep deve ter 8 dígitos' })
+  cep: string;
+
+  @Matches(/^(\D*\d){6,14}\D*$/, { message: 'telefone deve ter de 6 a 14 dígitos' })
+  @IsOptional()
+  telefone?: string;
 }
 
 export class ItemNfeDto {
@@ -691,6 +739,12 @@ export class EmitirNfeDto {
   @ValidateNested()
   @Type(() => DestinatarioDto)
   destinatario: DestinatarioDto;
+
+  @IsObject()
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EntregaDto)
+  entrega?: EntregaDto;
 
   @IsArray()
   @ValidateNested({ each: true })

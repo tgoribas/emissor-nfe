@@ -58,6 +58,29 @@ it('venda em marketplace identifica o intermediador', () => {
   expect(xml).toMatch(/<tPag>99<\/tPag>\s*<xPag>Carteira<\/xPag>\s*<vPag>/);
 });
 
+it('entrega em outra UF define o destino da operação e o DIFAL', () => {
+  const xml = gerar({
+    entrega: {
+      nome: 'Bia & Cia', cpfCnpj: '111.444.777-35', logradouro: 'Rua Dois', numero: '9', complemento: 'Ap 1', bairro: 'Centro',
+      codigoMunicipioIbge: '2927408', municipio: 'Salvador', uf: 'BA', cep: '40020-000', telefone: '(71) 3333-4444',
+    },
+  }, [item({
+    cfop: '6108', icmsBaseCalculo: 100, icmsAliquota: 7, icmsValorTotal: 7,
+    icmsBaseCalculoUfDestino: 100, icmsAliquotaInternaUfDestino: 20.5, icmsValorUfDestino: 13.5,
+  })]);
+  expect(xml).toContain('<idDest>2</idDest>');
+  expect(xml).toContain('<pICMSInter>7.00</pICMSInter>');
+  expect(xml).toMatch(/<\/dest>\s*<entrega><CPF>11144477735<\/CPF><xNome>Bia &amp; Cia<\/xNome><xLgr>Rua Dois<\/xLgr><nro>9<\/nro><xCpl>Ap 1<\/xCpl><xBairro>Centro<\/xBairro><cMun>2927408<\/cMun><xMun>Salvador<\/xMun><UF>BA<\/UF><CEP>40020000<\/CEP><cPais>1058<\/cPais><xPais>Brasil<\/xPais><fone>7133334444<\/fone><\/entrega>\s*<det /);
+});
+
+it('entrega sem documento usa o do comprador, sem nome', () => {
+  const xml = gerar({
+    entrega: { logradouro: 'Rua Dois', numero: '9', bairro: 'Centro', codigoMunicipioIbge: '3550308', municipio: 'São Paulo', uf: 'SP', cep: '01310100' },
+  });
+  expect(xml).toContain('<entrega><CPF>12345678909</CPF><xLgr>');
+  expect(xml).toContain('<idDest>1</idDest>');
+});
+
 it('valida a operação também na prévia', () => {
   expect(() => gerar({ presencaComprador: '2' })).toThrow();
 });

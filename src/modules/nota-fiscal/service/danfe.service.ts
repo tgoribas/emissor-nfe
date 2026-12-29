@@ -1,6 +1,23 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { gerarPDF } from 'nfe-danfe-pdf';
 
+/**
+ * A biblioteca do DANFE não imprime o grupo entrega. Põe o endereço nas informações
+ * complementares da cópia usada para gerar o PDF; o XML da nota não muda.
+ */
+export function incluirLocalDeEntrega(xml: string): string {
+  const entrega = xml.match(/<entrega>([\s\S]*?)<\/entrega>/)?.[1];
+  if (!entrega) return xml;
+  // Os valores já estão escapados no XML
+  const ler = (tag: string) => entrega.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1];
+  const endereco = ['xNome', 'xLgr', 'nro', 'xCpl', 'xBairro'].map(ler).filter(Boolean).join(', ');
+  const texto = `Local de entrega: ${endereco}, ${ler('xMun')}/${ler('UF')}${ler('CEP') ? `, CEP ${ler('CEP')}` : ''}`;
+
+  if (xml.includes('<infCpl>')) return xml.replace('<infCpl>', () => `<infCpl>${texto} | `);
+  if (xml.includes('</infAdic>')) return xml.replace('</infAdic>', () => `<infCpl>${texto}</infCpl></infAdic>`);
+  return xml.replace('</infNFe>', () => `<infAdic><infCpl>${texto}</infCpl></infAdic></infNFe>`);
+}
+
 @Injectable()
 export class DanfeService {
   private readonly logger = new Logger(DanfeService.name);
@@ -49,7 +66,7 @@ export class DanfeService {
 </nfeProc>`.trim();
       }
 
-      const doc = await gerarPDF(xmlParaGerar);
+      const doc = await gerarPDF(incluirLocalDeEntrega(xmlParaGerar));
       return await this.streamToBuffer(doc);
     } catch (error) {
       this.logger.error(`Erro ao gerar PDF do DANFE: ${error.message}`);

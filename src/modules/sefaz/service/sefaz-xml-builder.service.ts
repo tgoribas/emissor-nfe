@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { EmitirNfeDto, IntermediadorDto, ItemNfeDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
+import { EmitirNfeDto, EntregaDto, IntermediadorDto, ItemNfeDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { AmbienteSefazEnum } from '../../emitente/enum/ambiente-sefaz.enum';
 import { formatarDataFiscal, parseDataFiscal } from '../../../common/utils/data-fiscal.util';
@@ -268,6 +268,7 @@ export class SefazXmlBuilderService {
       ${ieDestTag}
       ${emailDestTag}
     </dest>
+    ${this.buildEntregaXml(dto.entrega, dto.destinatario.cpfCnpj)}
     ${itensXml}
     <total>
       <ICMSTot>
@@ -362,6 +363,30 @@ export class SefazXmlBuilderService {
     if (!item.chaveNotaReferenciada) return '';
     const nItem = item.numeroItemReferenciado ? `<nItem>${item.numeroItemReferenciado}</nItem>` : '';
     return `<DFeReferenciado><chaveAcesso>${item.chaveNotaReferenciada}</chaveAcesso>${nItem}</DFeReferenciado>`;
+  }
+
+  /** Grupo entrega (G01). Sem documento próprio, quem recebe é o destinatário. */
+  private buildEntregaXml(entrega: EntregaDto | undefined, documentoDestinatario: string): string {
+    if (!entrega) return '';
+    const doc = (entrega.cpfCnpj || documentoDestinatario).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    const fone = (entrega.telefone || '').replace(/\D/g, '');
+    const tag = (nome: string, valor?: string) => (valor ? `<${nome}>${this.escapeXml(valor)}</${nome}>` : '');
+    return (
+      '<entrega>' +
+      tag(doc.length === 11 ? 'CPF' : 'CNPJ', doc) +
+      tag('xNome', entrega.nome) +
+      tag('xLgr', entrega.logradouro) +
+      tag('nro', entrega.numero) +
+      tag('xCpl', entrega.complemento) +
+      tag('xBairro', entrega.bairro) +
+      tag('cMun', entrega.codigoMunicipioIbge) +
+      tag('xMun', entrega.municipio) +
+      tag('UF', entrega.uf) +
+      tag('CEP', entrega.cep.replace(/\D/g, '')) +
+      '<cPais>1058</cPais><xPais>Brasil</xPais>' +
+      tag('fone', fone) +
+      '</entrega>'
+    );
   }
 
   /** Grupo infIntermed (YB01): marketplace que intermediou a venda. */

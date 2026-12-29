@@ -1,4 +1,6 @@
 import { cnpjValido } from '../../../common/utils/cnpj.util';
+import { cpfValido } from '../../../common/utils/cpf.util';
+import { CODIGO_UF } from '../../../common/utils/uf.util';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { aliquotaInterestadual, ehVendaInterestadual, errosDifal, temDifal } from '../../tributacao/difal';
 import { errosIcms } from '../../tributacao/icms';
@@ -11,13 +13,13 @@ const PRESENCAS_A_DISTANCIA = ['2', '3', '9'];
 const CFOP_VENDA_A_ORDEM = ['6118', '6119', '6122', '6123'];
 const CST_COM_ALIQUOTA = ['00', '10', '20', '70', '90'];
 
-/** Problemas de presença do comprador, intermediador, pagamento, ICMS e DIFAL. */
+/** Problemas de presença do comprador, intermediador, entrega, pagamento, CFOP, ICMS e DIFAL. */
 export function errosOperacao(
   dto: EmitirNfeDto,
   emitente: Pick<EmitenteEntity, 'uf' | 'regimeTributario'>,
 ): string[] {
   const op = lerOperacao(dto, emitente);
-  const erros = [...errosIntermediador(dto, op)];
+  const erros = [...errosIntermediador(dto, op), ...errosEntrega(dto, op)];
 
   dto.pagamentos?.forEach((p) => {
     if (p.formaPagamento === '99' && !p.descricaoPagamento) {
@@ -30,6 +32,7 @@ export function errosOperacao(
   const regime = emitente.regimeTributario || '3';
   dto.itens.forEach((item, indice) => {
     const doItem = [
+      ...errosCfop(item, op),
       ...errosIcms(item, regime),
       ...errosDifal(item, op, regime),
       ...errosIcmsDaOperacao(item, op, regime),
@@ -63,6 +66,36 @@ function errosIntermediador(dto: EmitirNfeDto, op: Operacao): string[] {
     erros.push('intermediador.cnpj inválido');
   }
   return erros;
+}
+
+function errosEntrega(dto: EmitirNfeDto, op: Operacao): string[] {
+  const { entrega } = dto;
+  if (!entrega) return [];
+  if (op.tpNF !== '1') return ['entrega só é aceita em nota de saída (tipoDocumento "1")'];
+  if (dto.destinatario.uf === 'EX') return ['entrega não é aceita com destinatário no exterior'];
+
+  const erros: string[] = [];
+  if (!CODIGO_UF[entrega.uf]) {
+    erros.push(`entrega.uf ${entrega.uf} inválida`);
+  } else if (!entrega.codigoMunicipioIbge.startsWith(CODIGO_UF[entrega.uf])) {
+    erros.push(`entrega.codigoMunicipioIbge ${entrega.codigoMunicipioIbge} não é de ${entrega.uf}`);
+  }
+  if (entrega.nome && !entrega.cpfCnpj) {
+    erros.push('entrega.cpfCnpj é obrigatório quando entrega.nome é enviado');
+  }
+  if (entrega.cpfCnpj && !cpfValido(entrega.cpfCnpj) && !cnpjValido(entrega.cpfCnpj)) {
+    erros.push('entrega.cpfCnpj inválido');
+  }
+  return erros;
+}
+
+/** O primeiro dígito do CFOP acompanha o destino da operação (rejeições 731, 732 e 733). */
+function errosCfop(item: ItemNfeDto, op: Operacao): string[] {
+  const cfop = item.cfop.replace(/\D/g, '');
+  const digitos = { '1': ['1', '5'], '2': ['2', '6'], '3': ['3', '7'] }[op.idDest];
+  if (digitos.includes(cfop[0])) return [];
+  const esperado = digitos[op.tpNF === '0' ? 0 : 1];
+  return [`CFOP ${cfop} não combina com a operação entre ${op.ufOrigem} e ${op.ufDestino}; use ${esperado}.xxx`];
 }
 
 /** Regras de ICMS que dependem do destinatário e da UF. */

@@ -6,6 +6,11 @@ const difal = { icmsBaseCalculoUfDestino: 100, icmsAliquotaInternaUfDestino: 18,
 const nota = (extra = {}, item = {}, uf = 'SP') =>
   ({ destinatario: { uf }, itens: [{ cfop: uf === 'SP' ? '5102' : '6108', icmsCst: '00', ...item }], ...extra }) as any;
 const contribuinte = { destinatario: { uf: 'MG', indicadorIeDest: '1' }, consumidorFinal: '0' };
+const entrega = (uf: string, codigoMunicipioIbge: string, extra = {}) => ({
+  logradouro: 'Rua Dois', numero: '9', bairro: 'Centro', codigoMunicipioIbge, municipio: 'Cidade', uf, cep: '30130002', ...extra,
+});
+const emMG = entrega('MG', '3106200');
+const emSP = entrega('SP', '3550308');
 const erros = (dto: any) => errosOperacao(dto, emitente).join(' | ');
 
 describe('errosOperacao', () => {
@@ -20,6 +25,9 @@ describe('errosOperacao', () => {
       icmsStMva: 40, icmsStBaseCalculo: 140, icmsStAliquota: 18, icmsStValor: 13.2,
     }, 'MG')],
     ['pagamento 99 com descrição', nota({ pagamentos: [{ formaPagamento: '99', descricaoPagamento: 'Permuta', valorPagamento: 1 }] })],
+    ['comprador de SP com entrega em MG', nota({ entrega: emMG }, { cfop: '6108', icmsAliquota: 12, ...difal })],
+    ['comprador de MG com entrega em SP', nota({ entrega: emSP }, { cfop: '5102', icmsAliquota: 18 }, 'MG')],
+    ['entrega a outra pessoa', nota({ entrega: { ...emSP, nome: 'Bia', cpfCnpj: '111.444.777-35' } })],
   ])('aceita %s', (_nome, dto) => {
     expect(erros(dto)).toBe('');
   });
@@ -39,6 +47,17 @@ describe('errosOperacao', () => {
     ['CST 10 interestadual a não contribuinte', nota({}, { icmsCst: '10' }, 'MG'), 'não contribuinte'],
     ['alíquota interna em venda interestadual', nota({}, { icmsAliquota: 18, ...difal }, 'MG'), 'máximo 12%'],
     ['FCP próprio em venda com DIFAL', nota({}, { icmsAliquota: 12, ...difal, fcpPercentual: 2 }, 'MG'), 'fcpValorUfDestino'],
+    ['entrega em outra UF sem DIFAL', nota({ entrega: emMG }, { cfop: '6108' }), 'informe o DIFAL'],
+    ['entrega em outra UF com CFOP interno', nota({ entrega: emMG }), 'CFOP 5102'],
+    ['entrega na UF do emitente com CFOP interestadual', nota({ entrega: emSP }, { cfop: '6108' }, 'MG'), 'CFOP 6108'],
+    ['entrega na UF do emitente com DIFAL', nota({ entrega: emSP }, { cfop: '5102', ...difal }, 'MG'), 'DIFAL só é aceito'],
+    ['alíquota de 12% com entrega na Bahia', nota({ entrega: entrega('BA', '2927408') }, { cfop: '6108', icmsAliquota: 12, ...difal }, 'MG'), 'máximo 7%'],
+    ['nome de quem recebe sem documento', nota({ entrega: { ...emSP, nome: 'Bia' } }), 'entrega.cpfCnpj'],
+    ['CPF de quem recebe inválido', nota({ entrega: { ...emSP, cpfCnpj: '11144477736' } }), 'entrega.cpfCnpj'],
+    ['município de outra UF', nota({ entrega: entrega('MG', '3550308') }), 'entrega.codigoMunicipioIbge'],
+    ['entrega no exterior', nota({ entrega: entrega('EX', '9999999') }), 'entrega.uf'],
+    ['entrega em nota de entrada', nota({ tipoDocumento: '0', entrega: emSP }, { cfop: '1202' }), 'só é aceita em nota de saída'],
+    ['entrega com destinatário no exterior', nota({ entrega: emSP, destinatario: { uf: 'EX' } }), 'exterior'],
   ])('recusa %s', (_nome, dto, motivo) => {
     expect(erros(dto)).toContain(motivo);
   });

@@ -7,7 +7,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 
 const MASCARA = 'ANONIMIZADO';
 
-// Campos de pessoa natural nos objetos destinatario/transporte do payload.
+// Campos de pessoa natural nos objetos destinatario/entrega/transporte do payload.
 // municipio/uf/codigoMunicipioIbge ficam: não identificam o titular isoladamente.
 const CAMPOS_PESSOAIS = [
   'cpfCnpj',
@@ -99,8 +99,13 @@ export class LgpdService {
     const notas = await this.buscarNotasDoTitular(tenantId, documento);
     for (const nota of notas) {
       const payload = nota.payloadOriginal;
+      // Verifica antes de mascarar o destinatário, de quem a entrega pode depender
+      const entregaDoTitular = this.entregaBate(payload, documento);
       if (this.documentoBate(payload?.destinatario?.cpfCnpj, documento)) {
         this.mascararCamposPessoais(payload.destinatario);
+      }
+      if (entregaDoTitular) {
+        this.mascararCamposPessoais(payload.entrega);
       }
       if (this.documentoBate(payload?.transporte?.cnpjCpf, documento)) {
         this.mascararCamposPessoais(payload.transporte);
@@ -149,12 +154,19 @@ export class LgpdService {
     return typeof valor === 'string' && valor.replace(/\D/g, '') === documento;
   }
 
+  // Sem documento próprio, quem recebe a entrega é o destinatário
+  private entregaBate(payload: any, documento: string): boolean {
+    if (!payload?.entrega) return false;
+    return this.documentoBate(payload.entrega.cpfCnpj || payload.destinatario?.cpfCnpj, documento);
+  }
+
   private buscarNotasDoTitular(tenantId: string, documento: string): Promise<NotaFiscalEntity[]> {
     return this.notaFiscalRepository
       .createQueryBuilder('nota')
       .where('nota.tenant_id = :tenantId', { tenantId })
       .andWhere(
         `(regexp_replace(COALESCE(nota.payload_original->'destinatario'->>'cpfCnpj', ''), '\\D', '', 'g') = :documento
+          OR regexp_replace(COALESCE(nota.payload_original->'entrega'->>'cpfCnpj', ''), '\\D', '', 'g') = :documento
           OR regexp_replace(COALESCE(nota.payload_original->'transporte'->>'cnpjCpf', ''), '\\D', '', 'g') = :documento)`,
         { documento },
       )
@@ -176,6 +188,9 @@ export class LgpdService {
     const locais: string[] = [];
     if (this.documentoBate(nota.payloadOriginal?.destinatario?.cpfCnpj, documento)) {
       locais.push('destinatario');
+    }
+    if (this.entregaBate(nota.payloadOriginal, documento)) {
+      locais.push('entrega');
     }
     if (this.documentoBate(nota.payloadOriginal?.transporte?.cnpjCpf, documento)) {
       locais.push('transporte');
