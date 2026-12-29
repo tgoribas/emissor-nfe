@@ -21,6 +21,7 @@ import { WebhookEventoEnum } from '../webhook/enum/webhook-evento.enum';
 import { TenantService } from '../tenant/tenant.service';
 import { EventoFiscalEntity } from '../evento-fiscal/entity/evento-fiscal.entity';
 import { TipoEventoFiscalEnum } from '../evento-fiscal/enum/tipo-evento-fiscal.enum';
+import { calcularDvChave } from '../../common/utils/chave-acesso.util';
 import { parseDataFiscal } from '../../common/utils/data-fiscal.util';
 
 @Injectable()
@@ -41,20 +42,6 @@ export class NotaFiscalService {
     private readonly tenantService: TenantService,
     private readonly dataSource: DataSource,
   ) {}
-
-  /**
-   * Gera o dígito verificador da Chave de Acesso (Módulo 11 SEFAZ)
-   */
-  private calcularDigitoVerificadorChave(chave43: string): number {
-    let soma = 0;
-    let peso = 2;
-    for (let i = chave43.length - 1; i >= 0; i--) {
-      soma += parseInt(chave43[i], 10) * peso;
-      peso = peso === 9 ? 2 : peso + 1;
-    }
-    const resto = soma % 11;
-    return resto === 0 || resto === 1 ? 0 : 11 - resto;
-  }
 
   /**
    * Monta a chave de acesso de 44 dígitos padrão SEFAZ
@@ -79,7 +66,7 @@ export class NotaFiscalService {
     const cNF = codigoNumerico.padStart(8, '0');
 
     const chave43 = `${codigoUf}${aa}${mm}${cnpjLimpo}${mod}${ser}${num}${tpEmis}${cNF}`;
-    const cDV = this.calcularDigitoVerificadorChave(chave43);
+    const cDV = calcularDvChave(chave43);
     return `${chave43}${cDV}`;
   }
 
