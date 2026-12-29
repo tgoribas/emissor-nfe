@@ -77,16 +77,16 @@ export class DestinatarioDto {
   email?: string;
 }
 
-/** Local de entrega, quando é diferente do endereço do destinatário. */
-export class EntregaDto {
+/** Local de entrega ou de retirada, quando é diferente do endereço do destinatário. */
+export class LocalDto {
   @IsString()
   @IsOptional()
-  cpfCnpj?: string; // de quem recebe; sem ele, a nota usa o do destinatário
+  cpfCnpj?: string; // de quem recebe ou entrega; sem ele, a nota usa o do destinatário
 
   @IsString()
   @Length(2, 60)
   @IsOptional()
-  nome?: string; // de quem recebe, se não for o destinatário
+  nome?: string; // de quem recebe ou entrega, se não for o destinatário
 
   @IsString()
   @Length(2, 60)
@@ -743,8 +743,14 @@ export class EmitirNfeDto {
   @IsObject()
   @IsOptional()
   @ValidateNested()
-  @Type(() => EntregaDto)
-  entrega?: EntregaDto;
+  @Type(() => LocalDto)
+  entrega?: LocalDto; // só em nota de saída
+
+  @IsObject()
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LocalDto)
+  retirada?: LocalDto; // só em nota de entrada: de onde a mercadoria volta
 
   @IsArray()
   @ValidateNested({ each: true })

@@ -11,16 +11,21 @@ export interface Operacao {
   indPres: string;
   indIEDest: string;
   ufOrigem: string;
-  /** UF onde a mercadoria é entregue. Define se a operação é interestadual e quem recebe o DIFAL. */
+  /**
+   * UF onde a mercadoria é entregue ou, em nota de entrada, de onde ela volta.
+   * Define se a operação é interestadual e a UF do DIFAL.
+   */
   ufDestino: string;
 }
 
 export function lerOperacao(dto: EmitirNfeDto, emitente: Pick<EmitenteEntity, 'uf'>): Operacao {
   const { indicadorIeDest, inscricaoEstadual } = dto.destinatario;
-  const uf = dto.entrega?.uf || dto.destinatario.uf;
+  const tpNF = dto.tipoDocumento || '1';
+  const local = tpNF === '0' ? dto.retirada : dto.entrega;
+  const uf = local?.uf || dto.destinatario.uf;
   const finNFe = dto.finalidadeEmissao || '1';
   return {
-    tpNF: dto.tipoDocumento || '1',
+    tpNF,
     finNFe,
     idDest: uf === emitente.uf ? '1' : uf === 'EX' ? '3' : '2',
     indFinal: dto.consumidorFinal || '1',

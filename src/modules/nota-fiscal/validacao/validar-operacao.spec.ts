@@ -11,6 +11,8 @@ const entrega = (uf: string, codigoMunicipioIbge: string, extra = {}) => ({
 });
 const emMG = entrega('MG', '3106200');
 const emSP = entrega('SP', '3550308');
+const devolucao = (retirada: any, item = {}, uf = 'SP') =>
+  nota({ tipoDocumento: '0', finalidadeEmissao: '4', retirada }, { cfop: '2202', ...item }, uf);
 const erros = (dto: any) => errosOperacao(dto, emitente).join(' | ');
 
 describe('errosOperacao', () => {
@@ -28,6 +30,8 @@ describe('errosOperacao', () => {
     ['comprador de SP com entrega em MG', nota({ entrega: emMG }, { cfop: '6108', icmsAliquota: 12, ...difal })],
     ['comprador de MG com entrega em SP', nota({ entrega: emSP }, { cfop: '5102', icmsAliquota: 18 }, 'MG')],
     ['entrega a outra pessoa', nota({ entrega: { ...emSP, nome: 'Bia', cpfCnpj: '111.444.777-35' } })],
+    ['devolução de comprador de SP, retirada em MG', devolucao(emMG, difal)],
+    ['devolução de comprador de MG, retirada em SP', devolucao(emSP, { cfop: '1202' }, 'MG')],
   ])('aceita %s', (_nome, dto) => {
     expect(erros(dto)).toBe('');
   });
@@ -58,6 +62,11 @@ describe('errosOperacao', () => {
     ['entrega no exterior', nota({ entrega: entrega('EX', '9999999') }), 'entrega.uf'],
     ['entrega em nota de entrada', nota({ tipoDocumento: '0', entrega: emSP }, { cfop: '1202' }), 'só é aceita em nota de saída'],
     ['entrega com destinatário no exterior', nota({ entrega: emSP, destinatario: { uf: 'EX' } }), 'exterior'],
+    ['retirada em outra UF com CFOP interno', devolucao(emMG, { cfop: '1202' }), 'use 2.xxx'],
+    ['retirada na UF do emitente com DIFAL', devolucao(emSP, { cfop: '1202', ...difal }, 'MG'), 'DIFAL só é aceito'],
+    ['nome na retirada sem documento', devolucao({ ...emMG, nome: 'Bia' }), 'retirada.cpfCnpj'],
+    ['município da retirada de outra UF', devolucao(entrega('MG', '3550308')), 'retirada.codigoMunicipioIbge'],
+    ['retirada em nota de saída', nota({ retirada: emSP }), 'retirada só é aceita em nota de entrada'],
   ])('recusa %s', (_nome, dto, motivo) => {
     expect(erros(dto)).toContain(motivo);
   });

@@ -13,13 +13,13 @@ const PRESENCAS_A_DISTANCIA = ['2', '3', '9'];
 const CFOP_VENDA_A_ORDEM = ['6118', '6119', '6122', '6123'];
 const CST_COM_ALIQUOTA = ['00', '10', '20', '70', '90'];
 
-/** Problemas de presença do comprador, intermediador, entrega, pagamento, CFOP, ICMS e DIFAL. */
+/** Problemas de presença do comprador, intermediador, entrega, retirada, pagamento, CFOP, ICMS e DIFAL. */
 export function errosOperacao(
   dto: EmitirNfeDto,
   emitente: Pick<EmitenteEntity, 'uf' | 'regimeTributario'>,
 ): string[] {
   const op = lerOperacao(dto, emitente);
-  const erros = [...errosIntermediador(dto, op), ...errosEntrega(dto, op)];
+  const erros = [...errosIntermediador(dto, op), ...errosLocais(dto, op)];
 
   dto.pagamentos?.forEach((p) => {
     if (p.formaPagamento === '99' && !p.descricaoPagamento) {
@@ -68,23 +68,33 @@ function errosIntermediador(dto: EmitirNfeDto, op: Operacao): string[] {
   return erros;
 }
 
-function errosEntrega(dto: EmitirNfeDto, op: Operacao): string[] {
-  const { entrega } = dto;
-  if (!entrega) return [];
-  if (op.tpNF !== '1') return ['entrega só é aceita em nota de saída (tipoDocumento "1")'];
-  if (dto.destinatario.uf === 'EX') return ['entrega não é aceita com destinatário no exterior'];
+function errosLocais(dto: EmitirNfeDto, op: Operacao): string[] {
+  const erros: string[] = [];
+  if (dto.entrega && op.tpNF !== '1') {
+    erros.push('entrega só é aceita em nota de saída (tipoDocumento "1")');
+  }
+  if (dto.retirada && op.tpNF !== '0') {
+    erros.push('retirada só é aceita em nota de entrada (tipoDocumento "0")');
+  }
+  return [...erros, ...errosLocal('entrega', dto), ...errosLocal('retirada', dto)];
+}
+
+function errosLocal(campo: 'entrega' | 'retirada', dto: EmitirNfeDto): string[] {
+  const local = dto[campo];
+  if (!local) return [];
+  if (dto.destinatario.uf === 'EX') return [`${campo} não é aceita com destinatário no exterior`];
 
   const erros: string[] = [];
-  if (!CODIGO_UF[entrega.uf]) {
-    erros.push(`entrega.uf ${entrega.uf} inválida`);
-  } else if (!entrega.codigoMunicipioIbge.startsWith(CODIGO_UF[entrega.uf])) {
-    erros.push(`entrega.codigoMunicipioIbge ${entrega.codigoMunicipioIbge} não é de ${entrega.uf}`);
+  if (!CODIGO_UF[local.uf]) {
+    erros.push(`${campo}.uf ${local.uf} inválida`);
+  } else if (!local.codigoMunicipioIbge.startsWith(CODIGO_UF[local.uf])) {
+    erros.push(`${campo}.codigoMunicipioIbge ${local.codigoMunicipioIbge} não é de ${local.uf}`);
   }
-  if (entrega.nome && !entrega.cpfCnpj) {
-    erros.push('entrega.cpfCnpj é obrigatório quando entrega.nome é enviado');
+  if (local.nome && !local.cpfCnpj) {
+    erros.push(`${campo}.cpfCnpj é obrigatório quando ${campo}.nome é enviado`);
   }
-  if (entrega.cpfCnpj && !cpfValido(entrega.cpfCnpj) && !cnpjValido(entrega.cpfCnpj)) {
-    erros.push('entrega.cpfCnpj inválido');
+  if (local.cpfCnpj && !cpfValido(local.cpfCnpj) && !cnpjValido(local.cpfCnpj)) {
+    erros.push(`${campo}.cpfCnpj inválido`);
   }
   return erros;
 }

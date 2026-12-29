@@ -39,6 +39,21 @@ describe('SefazXmlBuilderService: nota de origem', () => {
     );
     expect(xml).not.toContain('<NFref>');
   });
+  it('devolução de venda entregue em outra UF usa a UF de retirada', () => {
+    const xml = gerar(
+      {
+        tipoDocumento: '0', chaveNotaReferenciada: propria,
+        retirada: { logradouro: 'Rua Dois', numero: '9', bairro: 'Centro', codigoMunicipioIbge: '2927408', municipio: 'Salvador', uf: 'BA', cep: '40020000' },
+      },
+      [item({
+        cfop: '2202', icmsBaseCalculo: 100, icmsAliquota: 7, icmsValorTotal: 7,
+        icmsBaseCalculoUfDestino: 100, icmsAliquotaInternaUfDestino: 20.5, icmsValorUfDestino: 13.5,
+      })],
+    );
+    expect(xml).toContain('<idDest>2</idDest>');
+    expect(xml).toContain('<pICMSInter>7.00</pICMSInter>');
+    expect(xml).toMatch(/<\/dest>\s*<retirada><CNPJ>44555666000181<\/CNPJ><xLgr>Rua Dois<\/xLgr>.*<UF>BA<\/UF>.*<\/retirada>\s*<det /);
+  });
   it('valida a finalidade também na prévia', () => {
     expect(() => gerar()).toThrow();
   });
