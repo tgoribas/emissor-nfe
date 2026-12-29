@@ -64,6 +64,13 @@ export function validarFinalidade(
     } else if (devolucao && !dto.chaveNotaReferenciada && !CFOP_SEM_ORIGEM.includes(cfop)) {
       erros.push(`${prefixo}informe chaveNotaReferenciada (chave da nota devolvida)`);
     }
+    const temPercentual = item.percentualDevolvido !== undefined;
+    const temIpiDevolvido = item.ipiDevolvidoValor !== undefined;
+    if ((temPercentual || temIpiDevolvido) && !devolucao) {
+      erros.push(`${prefixo}percentualDevolvido e ipiDevolvidoValor só são aceitos em devolução`);
+    } else if (temPercentual !== temIpiDevolvido) {
+      erros.push(`${prefixo}envie percentualDevolvido e ipiDevolvidoValor juntos`);
+    }
     if (devolucao) {
       const tipoEsperado = /^[123]/.test(cfop) ? '0' : '1';
       if ((dto.tipoDocumento || '1') !== tipoEsperado) {

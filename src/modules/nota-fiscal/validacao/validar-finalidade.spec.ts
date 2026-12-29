@@ -44,6 +44,8 @@ describe('validarFinalidade', () => {
     ['complementar sem chave', nota('2'), 'exige chaveNotaReferenciada'],
     ['complementar com chave no item', nota('2', {}, [item({ chaveNotaReferenciada: propria })]), 'só é aceita em devolução'],
     ['complementar de nota de outro emitente', nota('2', { chaveNotaReferenciada: fornecedor }), 'mesmo emitente'],
+    ['IPI devolvido fora de devolução', nota('1', {}, [item({ percentualDevolvido: 100, ipiDevolvidoValor: 5 })]), 'só são aceitos em devolução'],
+    ['IPI devolvido sem percentual', nota('4', { chaveNotaReferenciada: fornecedor }, [item({ ipiDevolvidoValor: 5 })]), 'envie percentualDevolvido e ipiDevolvidoValor juntos'],
     ['quantidade zero em nota normal', nota('1', {}, [item({ quantidadeComercial: 0 })]), 'quantidadeComercial'],
   ])('recusa %s', (_nome, dto, motivo) => {
     expect(erros(dto).join(' | ')).toContain(motivo);

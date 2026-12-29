@@ -9,6 +9,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -293,6 +294,23 @@ export class ItemNfeDto {
   @Max(990)
   @IsOptional()
   numeroItemReferenciado?: number; // nItem na nota de origem
+
+  // Devolução: IPI da nota de origem, quando quem devolve não é contribuinte do IPI
+  @IsNumber()
+  @Min(0.01)
+  @Max(100)
+  @IsOptional()
+  percentualDevolvido?: number; // % da mercadoria devolvida
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  ipiDevolvidoValor?: number;
+
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  informacoesAdicionais?: string; // infAdProd; na devolução, o motivo
 
   @IsObject()
   @IsOptional()

@@ -65,3 +65,18 @@ describe('SefazXmlBuilderService: nota de origem', () => {
     expect(xml).toContain('<tPag>15</tPag>');
   });
 });
+
+describe('SefazXmlBuilderService: IPI devolvido', () => {
+  const xml = gerar({ chaveNotaReferenciada: fornecedor }, [
+    item({ percentualDevolvido: 50, ipiDevolvidoValor: 10, informacoesAdicionais: 'Produto com defeito' }),
+  ]);
+  it('põe impostoDevol e o motivo depois de imposto', () => {
+    expect(xml).toMatch(
+      /<\/imposto>\s*<impostoDevol><pDevol>50.00<\/pDevol><IPI><vIPIDevol>10.00<\/vIPIDevol><\/IPI><\/impostoDevol><infAdProd>Produto com defeito<\/infAdProd>/,
+    );
+  });
+  it('soma o IPI devolvido ao total da nota', () => {
+    expect(xml).toContain('<vIPIDevol>10.00</vIPIDevol>\n        <vPIS>');
+    expect(xml).toContain('<vNF>110.00</vNF>');
+  });
+});

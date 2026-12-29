@@ -77,6 +77,7 @@ export class SefazXmlBuilderService {
     let totVPIS = 0;
     let totVCOFINS = 0;
     let totVIPI = 0;
+    let totVIPIDevol = 0;
     let totVFCPUFDest = 0;
     let totVICMSUFDest = 0;
     let totVICMSUFRemet = 0;
@@ -103,6 +104,7 @@ export class SefazXmlBuilderService {
         if (item.pisValor) totVPIS += Number(item.pisValor);
         if (item.cofinsValor) totVCOFINS += Number(item.cofinsValor);
         if (item.ipiValor) totVIPI += Number(item.ipiValor);
+        if (item.ipiDevolvidoValor) totVIPIDevol += Number(item.ipiDevolvidoValor);
         if (item.fcpValorUfDestino) totVFCPUFDest += Number(item.fcpValorUfDestino);
         if (item.icmsValorUfDestino) totVICMSUFDest += Number(item.icmsValorUfDestino);
         if (item.icmsValorUfRemetente) totVICMSUFRemet += Number(item.icmsValorUfRemetente);
@@ -140,6 +142,7 @@ export class SefazXmlBuilderService {
           ${pedidoTag}
         </prod>
         ${impostoXml}
+        ${this.buildImpostoDevolvidoXml(item)}${item.informacoesAdicionais ? `<infAdProd>${this.escapeXml(item.informacoesAdicionais)}</infAdProd>` : ''}
         ${this.buildReferenciaItemXml(item)}
       </det>`;
       })
@@ -171,7 +174,7 @@ export class SefazXmlBuilderService {
     const vSeg = dto.valorSeguro ? Number(dto.valorSeguro) : 0;
     const vDesc = dto.valorDesconto ? Number(dto.valorDesconto) : 0;
     const vOutro = dto.valorOutrasDespesas ? Number(dto.valorOutrasDespesas) : 0;
-    const vNFCalculado = totVProd + vFrete + vSeg + totVIPI + vOutro - vDesc;
+    const vNFCalculado = totVProd + vFrete + vSeg + totVIPI + totVIPIDevol + vOutro - vDesc;
     const vNF = dto.valorTotalNfe !== undefined ? Number(dto.valorTotalNfe) : vNFCalculado;
 
     // Transporte
@@ -278,7 +281,7 @@ export class SefazXmlBuilderService {
         <vDesc>${vDesc.toFixed(2)}</vDesc>
         <vII>0.00</vII>
         <vIPI>${totVIPI.toFixed(2)}</vIPI>
-        <vIPIDevol>0.00</vIPIDevol>
+        <vIPIDevol>${totVIPIDevol.toFixed(2)}</vIPIDevol>
         <vPIS>${totVPIS.toFixed(2)}</vPIS>
         <vCOFINS>${totVCOFINS.toFixed(2)}</vCOFINS>
         <vOutro>${vOutro.toFixed(2)}</vOutro>
@@ -366,6 +369,12 @@ export class SefazXmlBuilderService {
     }
 
     return `<imposto>${icmsXml}${ipiXml}${pisXml}${cofinsXml}${difalXml}${ibsCbsXml}</imposto>`;
+  }
+
+  /** Grupo det/impostoDevol (UA01): IPI destacado na nota de origem. */
+  private buildImpostoDevolvidoXml(item: ItemNfeDto): string {
+    if (item.ipiDevolvidoValor === undefined) return '';
+    return `<impostoDevol><pDevol>${Number(item.percentualDevolvido).toFixed(2)}</pDevol><IPI><vIPIDevol>${Number(item.ipiDevolvidoValor).toFixed(2)}</vIPIDevol></IPI></impostoDevol>`;
   }
 
   /** Grupo det/DFeReferenciado (VC01): nota de origem do item devolvido. */
