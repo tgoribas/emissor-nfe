@@ -3,9 +3,10 @@ import { EmitirNfeDto, ItemNfeDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { AmbienteSefazEnum } from '../../emitente/enum/ambiente-sefaz.enum';
 import { formatarDataFiscal, parseDataFiscal } from '../../../common/utils/data-fiscal.util';
+import { ratear } from '../../../common/utils/ratear.util';
 import { validarFinalidade } from '../../nota-fiscal/validacao/validar-finalidade';
 import { IbsCbsService } from '../../tributacao/ibs-cbs.service';
-import { IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
+import { arredondar, IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
 import { buildIbsCbsItemXml, buildIbsCbsTotalXml } from '../../tributacao/ibs-cbs.xml';
 
 @Injectable()
@@ -82,14 +83,31 @@ export class SefazXmlBuilderService {
     let totVICMSUFDest = 0;
     let totVICMSUFRemet = 0;
 
+    const vProdItens = dto.itens.map((item) =>
+      arredondar(
+        item.valorTotalBruto !== undefined
+          ? Number(item.valorTotalBruto)
+          : Number(item.quantidadeComercial) * Number(item.valorUnitario),
+        2,
+      ),
+    );
+
+    // A SEFAZ exige que estes totais sejam a soma dos itens (rejeições 535, 536, 537 e 604)
+    const vFrete = Number(dto.valorFrete || 0);
+    const vSeg = Number(dto.valorSeguro || 0);
+    const vDesc = Number(dto.valorDesconto || 0);
+    const vOutro = Number(dto.valorOutrasDespesas || 0);
+    const freteItens = ratear(vFrete, vProdItens);
+    const seguroItens = ratear(vSeg, vProdItens);
+    const descontoItens = ratear(vDesc, vProdItens);
+    const outrosItens = ratear(vOutro, vProdItens);
+    const opcional = (tag: string, valor: number) =>
+      valor > 0 ? `<${tag}>${valor.toFixed(2)}</${tag}>` : '';
+
     const itensXml = dto.itens
       .map((item, index) => {
         const nItem = item.numeroItem || index + 1;
-        const vProd =
-          item.valorTotalBruto !== undefined
-            ? Number(item.valorTotalBruto)
-            : Number(item.quantidadeComercial) * Number(item.valorUnitario);
-
+        const vProd = vProdItens[index];
         totVProd += vProd;
 
         // Impostos do Item
@@ -138,6 +156,7 @@ export class SefazXmlBuilderService {
           <uTrib>${this.escapeXml(item.unidadeComercial)}</uTrib>
           <qTrib>${Number(item.quantidadeComercial).toFixed(4)}</qTrib>
           <vUnTrib>${Number(item.valorUnitario).toFixed(4)}</vUnTrib>
+          ${opcional('vFrete', freteItens[index])}${opcional('vSeg', seguroItens[index])}${opcional('vDesc', descontoItens[index])}${opcional('vOutro', outrosItens[index])}
           <indTot>1</indTot>
           ${pedidoTag}
         </prod>
@@ -170,10 +189,6 @@ export class SefazXmlBuilderService {
       : '';
 
     // Totais
-    const vFrete = dto.valorFrete ? Number(dto.valorFrete) : 0;
-    const vSeg = dto.valorSeguro ? Number(dto.valorSeguro) : 0;
-    const vDesc = dto.valorDesconto ? Number(dto.valorDesconto) : 0;
-    const vOutro = dto.valorOutrasDespesas ? Number(dto.valorOutrasDespesas) : 0;
     const vNFCalculado = totVProd + vFrete + vSeg + totVIPI + totVIPIDevol + vOutro - vDesc;
     const vNF = dto.valorTotalNfe !== undefined ? Number(dto.valorTotalNfe) : vNFCalculado;
 

@@ -80,3 +80,26 @@ describe('SefazXmlBuilderService: IPI devolvido', () => {
     expect(xml).toContain('<vNF>110.00</vNF>');
   });
 });
+
+describe('SefazXmlBuilderService: totais iguais à soma dos itens', () => {
+  const valores = (xml: string, tag: string) =>
+    [...xml.matchAll(new RegExp(`<${tag}>([\\d.]+)</${tag}>`, 'g'))].map((m) => Number(m[1]));
+
+  it('divide frete, seguro, desconto e outras despesas entre os itens', () => {
+    const xml = gerar(
+      { chaveNotaReferenciada: fornecedor, valorFrete: 10, valorSeguro: 1, valorDesconto: 5, valorOutrasDespesas: 0.01 },
+      [item(), item({ valorUnitario: 25 }), item({ valorUnitario: 25 })],
+    );
+    // O último valor de cada tag é o total da nota
+    expect(valores(xml, 'vFrete')).toEqual([5, 2.5, 2.5, 10]);
+    expect(valores(xml, 'vDesc')).toEqual([2.5, 1.25, 1.25, 5]);
+    expect(valores(xml, 'vSeg')).toEqual([0.5, 0.25, 0.25, 1]);
+    expect(valores(xml, 'vOutro')).toEqual([0.01, 0.01]);
+    expect(xml).toContain('<vNF>206.01</vNF>');
+  });
+  it('arredonda o valor do item antes de somar', () => {
+    const quebrado = item({ quantidadeComercial: 1, valorUnitario: 0.335 });
+    const soma = valores(gerar({ chaveNotaReferenciada: fornecedor }, [quebrado, quebrado]), 'vProd');
+    expect(soma[2]).toBeCloseTo(soma[0] + soma[1], 2);
+  });
+});
