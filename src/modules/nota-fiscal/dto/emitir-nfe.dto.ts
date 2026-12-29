@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -99,8 +100,8 @@ export class ItemNfeDto {
   unidadeComercial: string;
 
   @IsNumber()
-  @Min(0.0001)
-  quantidadeComercial: number;
+  @Min(0)
+  quantidadeComercial: number; // zero só é aceito em nota complementar
 
   @IsNumber()
   @Min(0)
@@ -281,6 +282,17 @@ export class ItemNfeDto {
   @IsString()
   @IsOptional()
   numeroItemPedidoCompra?: string;
+
+  // Devolução: nota de origem do item (alternativa a chaveNotaReferenciada na nota)
+  @IsString()
+  @IsOptional()
+  chaveNotaReferenciada?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(990)
+  @IsOptional()
+  numeroItemReferenciado?: number; // nItem na nota de origem
 
   @IsObject()
   @IsOptional()
@@ -483,6 +495,10 @@ export class EmitirNfeDto {
   @IsString()
   @IsOptional()
   finalidadeEmissao?: string; // 1 = Normal, 2 = Complementar, 3 = Ajuste, 4 = Devolução
+
+  @IsString()
+  @IsOptional()
+  chaveNotaReferenciada?: string; // Chave da nota de origem (complementar e devolução)
 
   @IsString()
   @IsOptional()

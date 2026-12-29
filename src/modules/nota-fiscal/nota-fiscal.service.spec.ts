@@ -1,7 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { NotaFiscalService } from './nota-fiscal.service';
 
-it('não reserva numeração quando a classificação é inválida', async () => {
+it.each([
+  ['a classificação é inválida', { itens: [] }, 'cClassTrib inválido'],
+  ['a devolução não tem nota de origem', { finalidadeEmissao: '4', itens: [{ cfop: '5202', quantidadeComercial: 1 }] }, 'chaveNotaReferenciada'],
+])('não reserva numeração quando %s', async (_motivo, dto, mensagem) => {
   const createQueryRunner = jest.fn();
   const xmlBuilder = {
     calcularIbsCbs: () => {
@@ -15,6 +18,8 @@ it('não reserva numeração quando a classificação é inválida', async () =>
     null, null, null, emitenteService as any, xmlBuilder as any, null, null, null,
     { findById: async () => ({}) } as any, { createQueryRunner } as any,
   );
-  await expect(service.emitir('t', { itens: [] } as any)).rejects.toThrow('cClassTrib inválido');
+  const erro = await service.emitir('t', dto as any).catch((e) => e);
+  expect(erro).toBeInstanceOf(BadRequestException);
+  expect(JSON.stringify(erro.getResponse())).toContain(mensagem);
   expect(createQueryRunner).not.toHaveBeenCalled();
 });
