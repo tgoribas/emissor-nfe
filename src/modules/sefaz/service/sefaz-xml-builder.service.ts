@@ -1,11 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { EmitirNfeDto, ItemNfeDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
+import { EmitirNfeDto, IntermediadorDto, ItemNfeDto, LocalDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { AmbienteSefazEnum } from '../../emitente/enum/ambiente-sefaz.enum';
 import { formatarDataFiscal, parseDataFiscal } from '../../../common/utils/data-fiscal.util';
+import { ratear } from '../../../common/utils/ratear.util';
+import { lerOperacao, Operacao } from '../../nota-fiscal/validacao/operacao';
+import { validarNota } from '../../nota-fiscal/validacao/validar-nota';
+import { buildDifalItemXml, temDifal } from '../../tributacao/difal';
 import { IbsCbsService } from '../../tributacao/ibs-cbs.service';
-import { IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
+import { arredondar, IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
 import { buildIbsCbsItemXml, buildIbsCbsTotalXml } from '../../tributacao/ibs-cbs.xml';
+import { buildIcmsItemXml, totalizarIcms } from '../../tributacao/icms';
 
 @Injectable()
 export class SefazXmlBuilderService {
@@ -36,6 +41,7 @@ export class SefazXmlBuilderService {
         (process.env.SEFAZ_DEFAULT_AMBIENTE as AmbienteSefazEnum) ||
         AmbienteSefazEnum.HOMOLOGACAO;
 
+    validarNota(dto, emitente);
     const ibsCbs = this.calcularIbsCbs(emitente, dto);
 
     const cUF = emitente.codigoMunicipioIbge.substring(0, 2);
@@ -48,18 +54,8 @@ export class SefazXmlBuilderService {
       ? formatarDataFiscal(parseDataFiscal(dto.dataSaidaEntrada))
       : dataEmissao;
 
-    const tpNF = dto.tipoDocumento || '1';
-    const finNFe = dto.finalidadeEmissao || '1';
-    const indPres = dto.presencaComprador || '1';
-    const indFinal = dto.consumidorFinal || '1';
-
-    // Regra Destino: 1 = Interna (mesma UF), 2 = Interestadual, 3 = Exterior
-    const idDest =
-      dto.destinatario.uf === emitente.uf
-        ? '1'
-        : dto.destinatario.uf === 'EX'
-          ? '3'
-          : '2';
+    const operacao = lerOperacao(dto, emitente);
+    const { tpNF, finNFe, indPres, indFinal, idDest, indIEDest } = operacao;
 
     // Regra Nome Destinatário em Homologação
     const xNomeDest =
@@ -69,40 +65,56 @@ export class SefazXmlBuilderService {
 
     // Acumuladores de totais
     let totVProd = 0;
-    let totVBC = 0;
-    let totVICMS = 0;
     let totVPIS = 0;
     let totVCOFINS = 0;
     let totVIPI = 0;
+    let totVIPIDevol = 0;
     let totVFCPUFDest = 0;
     let totVICMSUFDest = 0;
-    let totVICMSUFRemet = 0;
+
+    const vProdItens = dto.itens.map((item) =>
+      arredondar(
+        item.valorTotalBruto !== undefined
+          ? Number(item.valorTotalBruto)
+          : Number(item.quantidadeComercial) * Number(item.valorUnitario),
+        2,
+      ),
+    );
+
+    // A SEFAZ exige que estes totais sejam a soma dos itens (rejeições 535, 536, 537 e 604)
+    const vFrete = Number(dto.valorFrete || 0);
+    const vSeg = Number(dto.valorSeguro || 0);
+    const vDesc = Number(dto.valorDesconto || 0);
+    const vOutro = Number(dto.valorOutrasDespesas || 0);
+    const freteItens = ratear(vFrete, vProdItens);
+    const seguroItens = ratear(vSeg, vProdItens);
+    const descontoItens = ratear(vDesc, vProdItens);
+    const outrosItens = ratear(vOutro, vProdItens);
+    const opcional = (tag: string, valor: number) =>
+      valor > 0 ? `<${tag}>${valor.toFixed(2)}</${tag}>` : '';
 
     const itensXml = dto.itens
       .map((item, index) => {
         const nItem = item.numeroItem || index + 1;
-        const vProd =
-          item.valorTotalBruto !== undefined
-            ? Number(item.valorTotalBruto)
-            : Number(item.quantidadeComercial) * Number(item.valorUnitario);
-
+        const vProd = vProdItens[index];
         totVProd += vProd;
 
         // Impostos do Item
         const impostoXml = this.buildImpostoItemXml(
           item,
           emitente.regimeTributario,
+          operacao,
           buildIbsCbsItemXml(ibsCbs[index]),
         );
 
-        if (item.icmsBaseCalculo) totVBC += Number(item.icmsBaseCalculo);
-        if (item.icmsValorTotal) totVICMS += Number(item.icmsValorTotal);
         if (item.pisValor) totVPIS += Number(item.pisValor);
         if (item.cofinsValor) totVCOFINS += Number(item.cofinsValor);
         if (item.ipiValor) totVIPI += Number(item.ipiValor);
-        if (item.fcpValorUfDestino) totVFCPUFDest += Number(item.fcpValorUfDestino);
-        if (item.icmsValorUfDestino) totVICMSUFDest += Number(item.icmsValorUfDestino);
-        if (item.icmsValorUfRemetente) totVICMSUFRemet += Number(item.icmsValorUfRemetente);
+        if (item.ipiDevolvidoValor) totVIPIDevol += Number(item.ipiDevolvidoValor);
+        if (temDifal(item)) {
+          totVFCPUFDest += Number(item.fcpValorUfDestino || 0);
+          totVICMSUFDest += Number(item.icmsValorUfDestino || 0);
+        }
 
         const cEAN = item.codigoBarras || 'SEM GTIN';
         const ncmLimpo = item.ncm.replace(/\D/g, '');
@@ -123,6 +135,7 @@ export class SefazXmlBuilderService {
           <cEAN>${cEAN}</cEAN>
           <xProd>${this.escapeXml(item.descricao)}</xProd>
           <NCM>${ncmLimpo}</NCM>
+          ${item.cest ? `<CEST>${item.cest}</CEST>` : ''}
           ${cBenefTag}
           <CFOP>${cfopLimpo}</CFOP>
           <uCom>${this.escapeXml(item.unidadeComercial)}</uCom>
@@ -133,10 +146,13 @@ export class SefazXmlBuilderService {
           <uTrib>${this.escapeXml(item.unidadeComercial)}</uTrib>
           <qTrib>${Number(item.quantidadeComercial).toFixed(4)}</qTrib>
           <vUnTrib>${Number(item.valorUnitario).toFixed(4)}</vUnTrib>
+          ${opcional('vFrete', freteItens[index])}${opcional('vSeg', seguroItens[index])}${opcional('vDesc', descontoItens[index])}${opcional('vOutro', outrosItens[index])}
           <indTot>1</indTot>
           ${pedidoTag}
         </prod>
         ${impostoXml}
+        ${this.buildImpostoDevolvidoXml(item)}${item.informacoesAdicionais ? `<infAdProd>${this.escapeXml(item.informacoesAdicionais)}</infAdProd>` : ''}
+        ${this.buildReferenciaItemXml(item)}
       </det>`;
       })
       .join('');
@@ -148,7 +164,6 @@ export class SefazXmlBuilderService {
         ? `<CPF>${destCpfCnpj}</CPF>`
         : `<CNPJ>${destCpfCnpj}</CNPJ>`;
 
-    const indIEDest = dto.destinatario.indicadorIeDest || (dto.destinatario.inscricaoEstadual ? '1' : '9');
     let ieDestTag = `<indIEDest>${indIEDest}</indIEDest>`;
     if (indIEDest === '1' && dto.destinatario.inscricaoEstadual) {
       ieDestTag += `<IE>${dto.destinatario.inscricaoEstadual.replace(/\D/g, '')}</IE>`;
@@ -163,11 +178,9 @@ export class SefazXmlBuilderService {
       : '';
 
     // Totais
-    const vFrete = dto.valorFrete ? Number(dto.valorFrete) : 0;
-    const vSeg = dto.valorSeguro ? Number(dto.valorSeguro) : 0;
-    const vDesc = dto.valorDesconto ? Number(dto.valorDesconto) : 0;
-    const vOutro = dto.valorOutrasDespesas ? Number(dto.valorOutrasDespesas) : 0;
-    const vNFCalculado = totVProd + vFrete + vSeg + totVIPI + vOutro - vDesc;
+    const icms = totalizarIcms(dto.itens, emitente.regimeTributario);
+    const vNFCalculado =
+      totVProd + vFrete + vSeg + totVIPI + totVIPIDevol + vOutro + icms.vST + icms.vFCPST - vDesc;
     const vNF = dto.valorTotalNfe !== undefined ? Number(dto.valorTotalNfe) : vNFCalculado;
 
     // Transporte
@@ -177,7 +190,10 @@ export class SefazXmlBuilderService {
     const cobrancaXml = this.buildCobrancaXml(dto.cobranca, vNF, vDesc);
 
     // Pagamento
-    const pagamentoXml = this.buildPagamentoXml(dto.pagamentos, vNF);
+    const semPagamento = ['3', '4'].includes(finNFe) || (finNFe === '2' && vNF === 0);
+    const pagamentoXml = semPagamento
+      ? '<pag><detPag><tPag>90</tPag><vPag>0.00</vPag></detPag></pag>'
+      : this.buildPagamentoXml(dto.pagamentos, vNF);
 
     const infCpl = dto.informacoesComplementares
       ? `<infCpl>${this.escapeXml(dto.informacoesComplementares)}</infCpl>`
@@ -210,8 +226,10 @@ export class SefazXmlBuilderService {
       <finNFe>${finNFe}</finNFe>
       <indFinal>${indFinal}</indFinal>
       <indPres>${indPres}</indPres>
+      ${dto.indicadorIntermediador ? `<indIntermed>${dto.indicadorIntermediador}</indIntermed>` : ''}
       <procEmi>0</procEmi>
       <verProc>1.0.0</verProc>
+      ${dto.chaveNotaReferenciada ? `<NFref><refNFe>${dto.chaveNotaReferenciada}</refNFe></NFref>` : ''}
     </ide>
     <emit>
       <CNPJ>${emitente.cnpj.replace(/\D/g, '')}</CNPJ>
@@ -250,27 +268,28 @@ export class SefazXmlBuilderService {
       ${ieDestTag}
       ${emailDestTag}
     </dest>
+    ${this.buildLocalXml('retirada', dto.retirada, dto.destinatario.cpfCnpj)}${this.buildLocalXml('entrega', dto.entrega, dto.destinatario.cpfCnpj)}
     ${itensXml}
     <total>
       <ICMSTot>
-        <vBC>${totVBC.toFixed(2)}</vBC>
-        <vICMS>${totVICMS.toFixed(2)}</vICMS>
+        <vBC>${icms.vBC.toFixed(2)}</vBC>
+        <vICMS>${icms.vICMS.toFixed(2)}</vICMS>
         <vICMSDeson>0.00</vICMSDeson>
         <vFCPUFDest>${totVFCPUFDest.toFixed(2)}</vFCPUFDest>
         <vICMSUFDest>${totVICMSUFDest.toFixed(2)}</vICMSUFDest>
-        <vICMSUFRemet>${totVICMSUFRemet.toFixed(2)}</vICMSUFRemet>
-        <vFCP>0.00</vFCP>
-        <vBCST>0.00</vBCST>
-        <vST>0.00</vST>
-        <vFCPST>0.00</vFCPST>
-        <vFCPSTRet>0.00</vFCPSTRet>
+        <vICMSUFRemet>0.00</vICMSUFRemet>
+        <vFCP>${icms.vFCP.toFixed(2)}</vFCP>
+        <vBCST>${icms.vBCST.toFixed(2)}</vBCST>
+        <vST>${icms.vST.toFixed(2)}</vST>
+        <vFCPST>${icms.vFCPST.toFixed(2)}</vFCPST>
+        <vFCPSTRet>${icms.vFCPSTRet.toFixed(2)}</vFCPSTRet>
         <vProd>${totVProd.toFixed(2)}</vProd>
         <vFrete>${vFrete.toFixed(2)}</vFrete>
         <vSeg>${vSeg.toFixed(2)}</vSeg>
         <vDesc>${vDesc.toFixed(2)}</vDesc>
         <vII>0.00</vII>
         <vIPI>${totVIPI.toFixed(2)}</vIPI>
-        <vIPIDevol>0.00</vIPIDevol>
+        <vIPIDevol>${totVIPIDevol.toFixed(2)}</vIPIDevol>
         <vPIS>${totVPIS.toFixed(2)}</vPIS>
         <vCOFINS>${totVCOFINS.toFixed(2)}</vCOFINS>
         <vOutro>${vOutro.toFixed(2)}</vOutro>
@@ -281,6 +300,7 @@ export class SefazXmlBuilderService {
     ${transporteXml}
     ${cobrancaXml}
     ${pagamentoXml}
+    ${this.buildIntermediadorXml(dto.intermediador)}
     ${infAdicXml}
   </infNFe>
 </NFe>`.trim();
@@ -288,35 +308,11 @@ export class SefazXmlBuilderService {
 
   private buildImpostoItemXml(
     item: ItemNfeDto,
-    regimeTributario?: string,
+    regimeTributario: string,
+    operacao: Operacao,
     ibsCbsXml = '',
   ): string {
-    const orig = item.origem || '0';
-    let icmsXml = '';
-
-    const isSimples = regimeTributario === '1' || regimeTributario === '2';
-
-    if (isSimples) {
-      const csosn = item.icmsCst || '102';
-      icmsXml = `<ICMS><ICMSSN${csosn}><orig>${orig}</orig><CSOSN>${csosn}</CSOSN></ICMSSN${csosn}></ICMS>`;
-    } else {
-      const cst = item.icmsCst || '00';
-      const modBC = item.icmsModBc || '3';
-      const vBC = Number(item.icmsBaseCalculo || 0).toFixed(2);
-      const pICMS = Number(item.icmsAliquota || 0).toFixed(2);
-      const vICMS = Number(item.icmsValorTotal || 0).toFixed(2);
-
-      if (cst === '00') {
-        icmsXml = `<ICMS><ICMS00><orig>${orig}</orig><CST>00</CST><modBC>${modBC}</modBC><vBC>${vBC}</vBC><pICMS>${pICMS}</pICMS><vICMS>${vICMS}</vICMS></ICMS00></ICMS>`;
-      } else if (cst === '20') {
-        const pRedBC = Number(item.icmsReducaoBaseCalculo || 0).toFixed(2);
-        icmsXml = `<ICMS><ICMS20><orig>${orig}</orig><CST>20</CST><modBC>${modBC}</modBC><pRedBC>${pRedBC}</pRedBC><vBC>${vBC}</vBC><pICMS>${pICMS}</pICMS><vICMS>${vICMS}</vICMS></ICMS20></ICMS>`;
-      } else if (['40', '41', '50'].includes(cst)) {
-        icmsXml = `<ICMS><ICMS40><orig>${orig}</orig><CST>${cst}</CST></ICMS40></ICMS>`;
-      } else {
-        icmsXml = `<ICMS><ICMS00><orig>${orig}</orig><CST>${cst}</CST><modBC>${modBC}</modBC><vBC>${vBC}</vBC><pICMS>${pICMS}</pICMS><vICMS>${vICMS}</vICMS></ICMS00></ICMS>`;
-      }
-    }
+    const icmsXml = buildIcmsItemXml(item, regimeTributario);
 
     // PIS
     const pisCst = item.pisCst || '08';
@@ -351,13 +347,57 @@ export class SefazXmlBuilderService {
       }
     }
 
-    // DIFAL / FCP (ICMSUFDest)
-    let difalXml = '';
-    if (item.icmsAliquotaInternaUfDestino || item.fcpPercentualUfDestino) {
-      difalXml = `<ICMSUFDest><vBCUFDest>${Number(item.icmsBaseCalculoUfDestino || 0).toFixed(2)}</vBCUFDest><vBCFCPUFDest>${Number(item.fcpBaseCalculoUfDestino || 0).toFixed(2)}</vBCFCPUFDest><pFCPUFDest>${Number(item.fcpPercentualUfDestino || 0).toFixed(2)}</pFCPUFDest><pICMSUFDest>${Number(item.icmsAliquotaInternaUfDestino || 0).toFixed(2)}</pICMSUFDest><pICMSInterPart>${Number(item.icmsPercentualPartilha || 100).toFixed(2)}</pICMSInterPart><vFCPUFDest>${Number(item.fcpValorUfDestino || 0).toFixed(2)}</vFCPUFDest><vICMSUFDest>${Number(item.icmsValorUfDestino || 0).toFixed(2)}</vICMSUFDest><vICMSUFRemet>${Number(item.icmsValorUfRemetente || 0).toFixed(2)}</vICMSUFRemet></ICMSUFDest>`;
-    }
+    const difalXml = buildDifalItemXml(item, operacao);
 
     return `<imposto>${icmsXml}${ipiXml}${pisXml}${cofinsXml}${difalXml}${ibsCbsXml}</imposto>`;
+  }
+
+  /** Grupo det/impostoDevol (UA01): IPI destacado na nota de origem. */
+  private buildImpostoDevolvidoXml(item: ItemNfeDto): string {
+    if (item.ipiDevolvidoValor === undefined) return '';
+    return `<impostoDevol><pDevol>${Number(item.percentualDevolvido).toFixed(2)}</pDevol><IPI><vIPIDevol>${Number(item.ipiDevolvidoValor).toFixed(2)}</vIPIDevol></IPI></impostoDevol>`;
+  }
+
+  /** Grupo det/DFeReferenciado (VC01): nota de origem do item devolvido. */
+  private buildReferenciaItemXml(item: ItemNfeDto): string {
+    if (!item.chaveNotaReferenciada) return '';
+    const nItem = item.numeroItemReferenciado ? `<nItem>${item.numeroItemReferenciado}</nItem>` : '';
+    return `<DFeReferenciado><chaveAcesso>${item.chaveNotaReferenciada}</chaveAcesso>${nItem}</DFeReferenciado>`;
+  }
+
+  /** Grupos retirada (F01) e entrega (G01). Sem documento próprio, a pessoa é o destinatário. */
+  private buildLocalXml(
+    grupo: 'retirada' | 'entrega',
+    local: LocalDto | undefined,
+    documentoDestinatario: string,
+  ): string {
+    if (!local) return '';
+    const doc = (local.cpfCnpj || documentoDestinatario).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    const fone = (local.telefone || '').replace(/\D/g, '');
+    const tag = (nome: string, valor?: string) => (valor ? `<${nome}>${this.escapeXml(valor)}</${nome}>` : '');
+    return (
+      `<${grupo}>` +
+      tag(doc.length === 11 ? 'CPF' : 'CNPJ', doc) +
+      tag('xNome', local.nome) +
+      tag('xLgr', local.logradouro) +
+      tag('nro', local.numero) +
+      tag('xCpl', local.complemento) +
+      tag('xBairro', local.bairro) +
+      tag('cMun', local.codigoMunicipioIbge) +
+      tag('xMun', local.municipio) +
+      tag('UF', local.uf) +
+      tag('CEP', local.cep.replace(/\D/g, '')) +
+      '<cPais>1058</cPais><xPais>Brasil</xPais>' +
+      tag('fone', fone) +
+      `</${grupo}>`
+    );
+  }
+
+  /** Grupo infIntermed (YB01): marketplace que intermediou a venda. */
+  private buildIntermediadorXml(intermediador?: IntermediadorDto): string {
+    if (!intermediador) return '';
+    const cnpj = intermediador.cnpj.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    return `<infIntermed><CNPJ>${cnpj}</CNPJ><idCadIntTran>${this.escapeXml(intermediador.identificador)}</idCadIntTran></infIntermed>`;
   }
 
   private buildTransporteXml(transporte?: any): string {
@@ -477,6 +517,7 @@ export class SefazXmlBuilderService {
       <detPag>
         ${p.indicadorPagamento !== undefined ? `<indPag>${p.indicadorPagamento}</indPag>` : '<indPag>0</indPag>'}
         <tPag>${p.formaPagamento || '01'}</tPag>
+        ${p.descricaoPagamento ? `<xPag>${this.escapeXml(p.descricaoPagamento)}</xPag>` : ''}
         <vPag>${Number(p.valorPagamento).toFixed(2)}</vPag>
       </detPag>`,
       )

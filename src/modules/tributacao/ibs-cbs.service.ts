@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { lerChaveAcesso } from '../../common/utils/chave-acesso.util';
 import { EmitirNfeDto } from '../nota-fiscal/dto/emitir-nfe.dto';
 import { calcularIbsCbsItem, IbsCbsItem } from './ibs-cbs.calculator';
 
@@ -23,19 +24,22 @@ export class IbsCbsService {
       return dto.itens.map(() => undefined);
     }
 
-    // Obrigatório por lei no Regime Normal. Complementar, ajuste e devolução podem sair sem o grupo.
-    const obrigatorio = finalidade === '1';
+    const segueOrigem = finalidade === '2' || finalidade === '4';
     const erros: string[] = [];
 
     const itens = dto.itens.map((item, indice) => {
       const nItem = item.numeroItem || indice + 1;
+      const chaveOrigem = segueOrigem && (item.chaveNotaReferenciada || dto.chaveNotaReferenciada);
+      const anoMesOrigem = chaveOrigem ? lerChaveAcesso(chaveOrigem).anoMes : undefined;
+      // Regra UB12-10: complementar e devolução só dispensam o grupo se a origem é anterior a 2027
+      const obrigatorio = finalidade !== '3' && !(anoMesOrigem < '2027');
       if (!item.ibsCbsClassificacaoTributaria) {
         if (obrigatorio) erros.push(`Item ${nItem}: ibsCbsClassificacaoTributaria (cClassTrib) é obrigatório`);
         else this.logger.warn(`Item ${nItem} sem cClassTrib: nota seguirá sem o grupo IBSCBS`);
         return undefined;
       }
       try {
-        return calcularIbsCbsItem(item, ctx.dataEmissao, finalidade);
+        return calcularIbsCbsItem(item, ctx.dataEmissao, finalidade, anoMesOrigem);
       } catch (e) {
         erros.push(`Item ${nItem}: ${e.message}`);
         return undefined;

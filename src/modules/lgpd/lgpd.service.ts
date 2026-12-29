@@ -7,7 +7,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 
 const MASCARA = 'ANONIMIZADO';
 
-// Campos de pessoa natural nos objetos destinatario/transporte do payload.
+// Campos de pessoa natural nos objetos destinatario/entrega/retirada/transporte do payload.
 // municipio/uf/codigoMunicipioIbge ficam: não identificam o titular isoladamente.
 const CAMPOS_PESSOAIS = [
   'cpfCnpj',
@@ -24,6 +24,9 @@ const CAMPOS_PESSOAIS = [
   'endereco',
   'placaVeiculo',
 ];
+
+// Endereços do payload que podem ser de outra pessoa
+const LOCAIS = ['entrega', 'retirada'];
 
 const RETENCAO_XML =
   'Retido por obrigação legal — guarda fiscal mínima de 5 anos (Art. 16, I, LGPD c/c legislação tributária)';
@@ -99,9 +102,12 @@ export class LgpdService {
     const notas = await this.buscarNotasDoTitular(tenantId, documento);
     for (const nota of notas) {
       const payload = nota.payloadOriginal;
+      // Verifica antes de mascarar o destinatário, de quem os locais podem depender
+      const locaisDoTitular = LOCAIS.filter((local) => this.localBate(payload, local, documento));
       if (this.documentoBate(payload?.destinatario?.cpfCnpj, documento)) {
         this.mascararCamposPessoais(payload.destinatario);
       }
+      locaisDoTitular.forEach((local) => this.mascararCamposPessoais(payload[local]));
       if (this.documentoBate(payload?.transporte?.cnpjCpf, documento)) {
         this.mascararCamposPessoais(payload.transporte);
       }
@@ -149,12 +155,20 @@ export class LgpdService {
     return typeof valor === 'string' && valor.replace(/\D/g, '') === documento;
   }
 
+  // Sem documento próprio, a pessoa do local é o destinatário
+  private localBate(payload: any, local: string, documento: string): boolean {
+    if (!payload?.[local]) return false;
+    return this.documentoBate(payload[local].cpfCnpj || payload.destinatario?.cpfCnpj, documento);
+  }
+
   private buscarNotasDoTitular(tenantId: string, documento: string): Promise<NotaFiscalEntity[]> {
     return this.notaFiscalRepository
       .createQueryBuilder('nota')
       .where('nota.tenant_id = :tenantId', { tenantId })
       .andWhere(
         `(regexp_replace(COALESCE(nota.payload_original->'destinatario'->>'cpfCnpj', ''), '\\D', '', 'g') = :documento
+          OR regexp_replace(COALESCE(nota.payload_original->'entrega'->>'cpfCnpj', ''), '\\D', '', 'g') = :documento
+          OR regexp_replace(COALESCE(nota.payload_original->'retirada'->>'cpfCnpj', ''), '\\D', '', 'g') = :documento
           OR regexp_replace(COALESCE(nota.payload_original->'transporte'->>'cnpjCpf', ''), '\\D', '', 'g') = :documento)`,
         { documento },
       )
@@ -177,6 +191,7 @@ export class LgpdService {
     if (this.documentoBate(nota.payloadOriginal?.destinatario?.cpfCnpj, documento)) {
       locais.push('destinatario');
     }
+    locais.push(...LOCAIS.filter((local) => this.localBate(nota.payloadOriginal, local, documento)));
     if (this.documentoBate(nota.payloadOriginal?.transporte?.cnpjCpf, documento)) {
       locais.push('transporte');
     }

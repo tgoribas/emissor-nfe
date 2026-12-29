@@ -1,0 +1,59 @@
+meta {
+  name: Emitir Complementar
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/nfe/emitir
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "emitenteId": "{{emitenteId}}",
+    "referenciaExterna": "COMPLEMENTAR-3001",
+    "naturezaOperacao": "COMPLEMENTO DE ICMS",
+    "finalidadeEmissao": "2",
+    "chaveNotaReferenciada": "{{chaveAcesso}}",
+    "destinatario": {
+      "cpfCnpj": "12345678909",
+      "nome": "Cliente Exemplo",
+      "logradouro": "Avenida Paulista",
+      "numero": "1000",
+      "bairro": "Bela Vista",
+      "codigoMunicipioIbge": "3550308",
+      "uf": "SP",
+      "cep": "01310100"
+    },
+    "itens": [
+      {
+        "codigo": "PROD-001",
+        "descricao": "Complemento de ICMS",
+        "ncm": "84716052",
+        "cfop": "5102",
+        "unidadeComercial": "UN",
+        "quantidadeComercial": 0,
+        "valorUnitario": 0,
+        "icmsCst": "00",
+        "icmsValorTotal": 18
+      }
+    ]
+  }
+}
+
+docs {
+  Complemento de ICMS da ultima nota emitida. chaveAcesso e preenchida
+  pela requisicao "Emitir NFe"; a nota precisa estar autorizada.
+}
+
+tests {
+  test("deve criar a nota (201)", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

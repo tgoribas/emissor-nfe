@@ -1,0 +1,84 @@
+meta {
+  name: Emitir Devolucao com Retirada
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{baseUrl}}/nfe/emitir
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "emitenteId": "{{emitenteId}}",
+    "referenciaExterna": "DEVOLUCAO-7001",
+    "naturezaOperacao": "DEVOLUCAO DE VENDA",
+    "finalidadeEmissao": "4",
+    "tipoDocumento": "0",
+    "consumidorFinal": "1",
+    "chaveNotaReferenciada": "{{chaveAcesso}}",
+    "destinatario": {
+      "cpfCnpj": "12345678909",
+      "nome": "Cliente Exemplo",
+      "indicadorIeDest": "9",
+      "logradouro": "Avenida Paulista",
+      "numero": "1000",
+      "bairro": "Bela Vista",
+      "codigoMunicipioIbge": "3550308",
+      "municipio": "Sao Paulo",
+      "uf": "SP",
+      "cep": "01310100"
+    },
+    "retirada": {
+      "nome": "Beatriz Exemplo",
+      "cpfCnpj": "11144477735",
+      "logradouro": "Avenida Afonso Pena",
+      "numero": "1000",
+      "bairro": "Centro",
+      "codigoMunicipioIbge": "3106200",
+      "municipio": "Belo Horizonte",
+      "uf": "MG",
+      "cep": "30130002"
+    },
+    "itens": [
+      {
+        "codigo": "PROD-001",
+        "descricao": "Teclado USB",
+        "ncm": "84716052",
+        "cfop": "2202",
+        "unidadeComercial": "UN",
+        "quantidadeComercial": 2,
+        "valorUnitario": 50,
+        "origem": "0",
+        "icmsCst": "00",
+        "icmsBaseCalculo": 100,
+        "icmsAliquota": 12,
+        "icmsValorTotal": 12,
+        "icmsBaseCalculoUfDestino": 100,
+        "icmsAliquotaInternaUfDestino": 18,
+        "icmsValorUfDestino": 6,
+        "pisCst": "98",
+        "cofinsCst": "98",
+        "ibsCbsClassificacaoTributaria": "000001",
+        "ibsCbsBaseCalculo": 74.42
+      }
+    ]
+  }
+}
+
+docs {
+  Rode antes "Emitir com Entrega em Outro Endereco" e, com a nota autorizada,
+  use a chave dela em chaveAcesso. Exige emitente do Regime Normal de SP.
+}
+
+tests {
+  test("deve criar a nota (201)", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

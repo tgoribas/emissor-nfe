@@ -1,6 +1,7 @@
 import {
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -8,6 +9,10 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -72,6 +77,53 @@ export class DestinatarioDto {
   email?: string;
 }
 
+/** Local de entrega ou de retirada, quando é diferente do endereço do destinatário. */
+export class LocalDto {
+  @IsString()
+  @IsOptional()
+  cpfCnpj?: string; // de quem recebe ou entrega; sem ele, a nota usa o do destinatário
+
+  @IsString()
+  @Length(2, 60)
+  @IsOptional()
+  nome?: string; // de quem recebe ou entrega, se não for o destinatário
+
+  @IsString()
+  @Length(2, 60)
+  logradouro: string;
+
+  @IsString()
+  @Length(1, 60)
+  numero: string;
+
+  @IsString()
+  @Length(1, 60)
+  @IsOptional()
+  complemento?: string;
+
+  @IsString()
+  @Length(2, 60)
+  bairro: string;
+
+  @Matches(/^\d{7}$/, { message: 'codigoMunicipioIbge deve ter 7 dígitos' })
+  codigoMunicipioIbge: string;
+
+  @IsString()
+  @Length(2, 60)
+  municipio: string;
+
+  @IsString()
+  @Length(2, 2)
+  uf: string;
+
+  @Matches(/^\d{5}-?\d{3}$/, { message: 'cep deve ter 8 dígitos' })
+  cep: string;
+
+  @Matches(/^(\D*\d){6,14}\D*$/, { message: 'telefone deve ter de 6 a 14 dígitos' })
+  @IsOptional()
+  telefone?: string;
+}
+
 export class ItemNfeDto {
   @IsInt()
   @Min(1)
@@ -99,8 +151,8 @@ export class ItemNfeDto {
   unidadeComercial: string;
 
   @IsNumber()
-  @Min(0.0001)
-  quantidadeComercial: number;
+  @Min(0)
+  quantidadeComercial: number; // zero só é aceito em nota complementar
 
   @IsNumber()
   @Min(0)
@@ -122,7 +174,7 @@ export class ItemNfeDto {
   // ICMS
   @IsString()
   @IsOptional()
-  icmsCst?: string; // 00, 20, 40, 41, 50, etc.
+  icmsCst?: string; // 00, 10, 20, 30, 40, 41, 50, 60, 70 ou 90 (CSOSN no Simples)
 
   @IsString()
   @IsOptional()
@@ -143,6 +195,129 @@ export class ItemNfeDto {
   @IsNumber()
   @IsOptional()
   icmsValorTotal?: number;
+
+  // FCP da operação própria (CST 00, 10, 20, 70 e 90)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpPercentual?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpValor?: number;
+
+  // Substituição tributária
+  @IsString()
+  @IsOptional()
+  cest?: string; // 7 dígitos
+
+  // ICMS-ST cobrado nesta operação (CST 10, 30, 70 e 90)
+  @IsIn(['0', '1', '2', '3', '4', '5', '6'])
+  @IsOptional()
+  icmsStModBc?: string; // padrão: 4 (MVA), se icmsStMva for enviado
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStMva?: number; // %
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStReducaoBaseCalculo?: number; // %
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStAliquota?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStValor?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStPercentual?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStValor?: number;
+
+  // ICMS-ST retido em operação anterior (CST 60)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStRetidoBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStRetidoAliquota?: number; // pST: alíquota suportada pelo consumidor final
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStRetidoValor?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsSubstitutoValor?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStRetidoBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStRetidoPercentual?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStRetidoValor?: number;
+
+  // ICMS efetivo (CST 60 a consumidor final, conforme a UF)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsEfetivoReducaoBaseCalculo?: number; // %
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsEfetivoBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsEfetivoAliquota?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsEfetivoValor?: number;
 
   @IsString()
   @IsOptional()
@@ -282,6 +457,34 @@ export class ItemNfeDto {
   @IsOptional()
   numeroItemPedidoCompra?: string;
 
+  // Devolução: nota de origem do item (alternativa a chaveNotaReferenciada na nota)
+  @IsString()
+  @IsOptional()
+  chaveNotaReferenciada?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(990)
+  @IsOptional()
+  numeroItemReferenciado?: number; // nItem na nota de origem
+
+  // Devolução: IPI da nota de origem, quando quem devolve não é contribuinte do IPI
+  @IsNumber()
+  @Min(0.01)
+  @Max(100)
+  @IsOptional()
+  percentualDevolvido?: number; // % da mercadoria devolvida
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  ipiDevolvidoValor?: number;
+
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  informacoesAdicionais?: string; // infAdProd; na devolução, o motivo
+
   @IsObject()
   @IsOptional()
   impostos?: Record<string, any>;
@@ -331,6 +534,21 @@ export class PagamentoItemDto {
   @IsString()
   @IsOptional()
   indicadorPagamento?: string; // 0=A Vista, 1=A Prazo
+
+  @IsString()
+  @Length(2, 60)
+  @IsOptional()
+  descricaoPagamento?: string; // só com formaPagamento 99
+}
+
+export class IntermediadorDto {
+  @IsString()
+  @IsNotEmpty()
+  cnpj: string;
+
+  @IsString()
+  @Length(2, 60)
+  identificador: string; // usuário ou perfil do vendedor no marketplace
 }
 
 export class VolumeDto {
@@ -486,7 +704,21 @@ export class EmitirNfeDto {
 
   @IsString()
   @IsOptional()
-  presencaComprador?: string; // 0, 1, 2, 3, 4, 9
+  chaveNotaReferenciada?: string; // Chave da nota de origem (complementar e devolução)
+
+  @IsString()
+  @IsOptional()
+  presencaComprador?: string; // 0, 1, 2 (internet), 3 (teleatendimento), 5, 9
+
+  @IsIn(['0', '1'])
+  @IsOptional()
+  indicadorIntermediador?: string; // 0 = site próprio ou sem intermediador, 1 = marketplace
+
+  @IsObject()
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IntermediadorDto)
+  intermediador?: IntermediadorDto;
 
   @IsString()
   @IsOptional()
@@ -507,6 +739,18 @@ export class EmitirNfeDto {
   @ValidateNested()
   @Type(() => DestinatarioDto)
   destinatario: DestinatarioDto;
+
+  @IsObject()
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LocalDto)
+  entrega?: LocalDto; // só em nota de saída
+
+  @IsObject()
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LocalDto)
+  retirada?: LocalDto; // só em nota de entrada: de onde a mercadoria volta
 
   @IsArray()
   @ValidateNested({ each: true })

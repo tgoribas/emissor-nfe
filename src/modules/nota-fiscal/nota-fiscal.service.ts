@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { NotaFiscalEntity } from './entity/nota-fiscal.entity';
 import { EmitirNfeDto } from './dto/emitir-nfe.dto';
+import { validarNota } from './validacao/validar-nota';
 import { StatusNfeEnum } from './enum/status-nfe.enum';
 import { TipoEmissaoNfeEnum } from './enum/tipo-emissao-nfe.enum';
 import { SerieNumeracaoService } from '../serie-numeracao/serie-numeracao.service';
@@ -21,6 +22,7 @@ import { WebhookEventoEnum } from '../webhook/enum/webhook-evento.enum';
 import { TenantService } from '../tenant/tenant.service';
 import { EventoFiscalEntity } from '../evento-fiscal/entity/evento-fiscal.entity';
 import { TipoEventoFiscalEnum } from '../evento-fiscal/enum/tipo-evento-fiscal.enum';
+import { calcularDvChave } from '../../common/utils/chave-acesso.util';
 import { parseDataFiscal } from '../../common/utils/data-fiscal.util';
 
 @Injectable()
@@ -41,20 +43,6 @@ export class NotaFiscalService {
     private readonly tenantService: TenantService,
     private readonly dataSource: DataSource,
   ) {}
-
-  /**
-   * Gera o dígito verificador da Chave de Acesso (Módulo 11 SEFAZ)
-   */
-  private calcularDigitoVerificadorChave(chave43: string): number {
-    let soma = 0;
-    let peso = 2;
-    for (let i = chave43.length - 1; i >= 0; i--) {
-      soma += parseInt(chave43[i], 10) * peso;
-      peso = peso === 9 ? 2 : peso + 1;
-    }
-    const resto = soma % 11;
-    return resto === 0 || resto === 1 ? 0 : 11 - resto;
-  }
 
   /**
    * Monta a chave de acesso de 44 dígitos padrão SEFAZ
@@ -79,7 +67,7 @@ export class NotaFiscalService {
     const cNF = codigoNumerico.padStart(8, '0');
 
     const chave43 = `${codigoUf}${aa}${mm}${cnpjLimpo}${mod}${ser}${num}${tpEmis}${cNF}`;
-    const cDV = this.calcularDigitoVerificadorChave(chave43);
+    const cDV = calcularDvChave(chave43);
     return `${chave43}${cDV}`;
   }
 
@@ -96,7 +84,8 @@ export class NotaFiscalService {
     const dataEmissao = parseDataFiscal(dto.dataEmissao);
     const codigoNumerico = Math.floor(10000000 + Math.random() * 90000000).toString();
 
-    // Recusa classificação inválida antes de consumir numeração
+    // Recusa dados inválidos antes de consumir numeração
+    validarNota(dto, emitente);
     this.xmlBuilder.calcularIbsCbs(emitente, dto);
 
     // 1. Reserva atômica do número da nota

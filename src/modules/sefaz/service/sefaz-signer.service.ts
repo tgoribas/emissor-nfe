@@ -7,31 +7,36 @@ export class SefazSignerService {
   /**
    * Assina digitalmente um XML de NF-e ou Evento no padrão XMLDSig / RSA-SHA1 exigido pela SEFAZ
    */
-  signXml(xml: string, pfxBuffer: Buffer, passphrase: string): string {
+  signXml(xmlOriginal: string, pfxBuffer: Buffer, passphrase: string): string {
     try {
+      // O envio remove os espaços entre as tags; removê-los depois de assinar invalidaria o hash
+      const xml = xmlOriginal.replace(/\r/g, '').replace(/>\s+</g, '><').trim();
+
       // 1. Decodifica o arquivo PKCS#12 (PFX)
       const pfxAsn1 = forge.asn1.fromDer(pfxBuffer.toString('binary'));
       const pfx = forge.pkcs12.pkcs12FromAsn1(pfxAsn1, passphrase);
 
       // 2. Extrai a Chave Privada e o Certificado X.509
-      let privateKeyPem: string | null = null;
-      let certBase64: string | null = null;
+      let privateKey: forge.pki.rsa.PrivateKey | null = null;
+      const certificados: forge.pki.Certificate[] = [];
 
       for (const safeContent of pfx.safeContents) {
         for (const safeBag of safeContent.safeBags) {
-          if (safeBag.key) {
-            privateKeyPem = forge.pki.privateKeyToPem(safeBag.key);
-          }
-          if (safeBag.cert) {
-            const certDer = forge.asn1.toDer(forge.pki.certificateToAsn1(safeBag.cert)).getBytes();
-            certBase64 = Buffer.from(certDer, 'binary').toString('base64');
-          }
+          if (safeBag.key) privateKey = safeBag.key as forge.pki.rsa.PrivateKey;
+          if (safeBag.cert) certificados.push(safeBag.cert);
         }
       }
 
-      if (!privateKeyPem || !certBase64) {
+      // O PFX traz também os intermediários: vale o certificado que forma par com a chave privada
+      const certificado = certificados.find(
+        (c) => privateKey && (c.publicKey as forge.pki.rsa.PublicKey).n.equals(privateKey.n),
+      );
+      if (!privateKey || !certificado) {
         throw new Error('Não foi possível extrair a chave privada ou o certificado X.509 do PFX.');
       }
+      const privateKeyPem = forge.pki.privateKeyToPem(privateKey);
+      const certDer = forge.asn1.toDer(forge.pki.certificateToAsn1(certificado)).getBytes();
+      const certBase64 = Buffer.from(certDer, 'binary').toString('base64');
 
       // 3. Localiza a tag que será assinada (<infNFe> ou <infEvento>)
       const tagMatch = xml.match(/<(infNFe|infEvento)\s+Id="([^"]+)"[^>]*>[\s\S]*?<\/\1>/);
@@ -39,11 +44,15 @@ export class SefazSignerService {
         throw new Error('Tag infNFe ou infEvento com atributo Id não encontrada no XML');
       }
 
-      const tagConteudo = tagMatch[0];
-      const uriId = tagMatch[2];
+      const [tagConteudo, nomeTag, uriId] = tagMatch;
 
-      // Canonicalização básica C14N da tag
-      const c14nTag = tagConteudo.replace(/\r/g, '');
+      // Canonicalização C14N: a tag leva o namespace herdado do pai, e aspas em texto ficam literais
+      const namespace = xml.match(/<(?:NFe|evento)\s[^>]*xmlns="([^"]+)"/)?.[1];
+      if (!namespace) throw new Error('Namespace da NF-e não encontrado no XML');
+      const c14nTag = tagConteudo
+        .replace(`<${nomeTag} `, `<${nomeTag} xmlns="${namespace}" `)
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'");
 
       // 4. DigestValue (SHA-1 em Base64)
       const hash = crypto.createHash('sha1');
