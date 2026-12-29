@@ -223,6 +223,83 @@ Calcule os impostos **depois** de conhecer o endereço de entrega.
 
 Quando o comprador e a entrega estão em UFs diferentes, algumas SEFAZ podem rejeitar a nota (rejeições 521 e 523, opcionais por UF). Teste esses casos em homologação. Se o comprador for contribuinte do ICMS, confirme antes com a contabilidade se a entrega em outra UF é permitida.
 
+### Devolução dessas vendas
+
+Quando o cliente devolve uma venda que teve `entrega`, emita a nota de devolução (entrada) com o objeto `retirada`: o endereço **de onde a mercadoria volta**. Os campos e as regras são os mesmos de `entrega`.
+
+| | Venda | Devolução |
+|---|---|---|
+| `tipoDocumento` | `"1"` | `"0"` |
+| Local | `entrega` | `retirada`, em geral com o mesmo endereço |
+| `destinatario` | Quem comprou | Quem comprou |
+| CFOP, entrega na UF do emitente | 5.xxx | 1.xxx, ex.: 1202 |
+| CFOP, entrega em outra UF | 6.xxx | 2.xxx, ex.: 2202 |
+
+- **Guarde o local de entrega da venda.** O emissor não o busca na nota de origem. Se a UF de entrega era diferente da UF do comprador e você não enviar `retirada`, a nota pode ser autorizada com a UF e a alíquota de DIFAL erradas.
+- A devolução anula os impostos da venda: use a mesma alíquota de ICMS e, se a venda teve DIFAL, envie também os campos de DIFAL.
+- Em devolução parcial, envie só os valores da parte devolvida. A SEFAZ rejeita totais maiores que os da nota de origem.
+- As demais regras de devolução estão no [guia de IBS/CBS](integracao-ibs-cbs.md#devolução-e-nota-complementar).
+
+Exemplo: devolução de um presente comprado por cliente de SP e entregue em MG.
+
+```json
+{
+  "emitenteId": "3f2b8c1e-5d4a-4b6f-8a9c-1d2e3f4a5b6c",
+  "referenciaExterna": "DEVOLUCAO-7001",
+  "naturezaOperacao": "DEVOLUCAO DE VENDA",
+  "finalidadeEmissao": "4",
+  "tipoDocumento": "0",
+  "consumidorFinal": "1",
+  "chaveNotaReferenciada": "35261211222333000181550010000000011123456788",
+  "destinatario": {
+    "cpfCnpj": "12345678909",
+    "nome": "Cliente Exemplo",
+    "indicadorIeDest": "9",
+    "logradouro": "Avenida Paulista",
+    "numero": "1000",
+    "bairro": "Bela Vista",
+    "codigoMunicipioIbge": "3550308",
+    "municipio": "Sao Paulo",
+    "uf": "SP",
+    "cep": "01310100"
+  },
+  "retirada": {
+    "nome": "Beatriz Exemplo",
+    "cpfCnpj": "11144477735",
+    "logradouro": "Avenida Afonso Pena",
+    "numero": "1000",
+    "bairro": "Centro",
+    "codigoMunicipioIbge": "3106200",
+    "municipio": "Belo Horizonte",
+    "uf": "MG",
+    "cep": "30130002"
+  },
+  "itens": [
+    {
+      "codigo": "PROD-001",
+      "descricao": "Teclado USB",
+      "ncm": "84716052",
+      "cfop": "2202",
+      "unidadeComercial": "UN",
+      "quantidadeComercial": 2,
+      "valorUnitario": 50,
+      "origem": "0",
+      "icmsCst": "00",
+      "icmsBaseCalculo": 100,
+      "icmsAliquota": 12,
+      "icmsValorTotal": 12,
+      "icmsBaseCalculoUfDestino": 100,
+      "icmsAliquotaInternaUfDestino": 18,
+      "icmsValorUfDestino": 6,
+      "pisCst": "98",
+      "cofinsCst": "98",
+      "ibsCbsClassificacaoTributaria": "000001",
+      "ibsCbsBaseCalculo": 74.42
+    }
+  ]
+}
+```
+
 ## DIFAL
 
 Quem vende a consumidor final não contribuinte de outro estado deve a esse estado a diferença entre as alíquotas de ICMS. O DIFAL é **obrigatório** quando todas as condições são verdadeiras:
@@ -332,16 +409,17 @@ A nota não é criada e nenhum número é consumido. `message` traz a lista de p
 | `em venda com DIFAL, envie o FCP em fcpValorUfDestino …` | Mover o FCP para os campos da UF de destino |
 | `envie indicadorIntermediador …` | Enviar `"0"` ou `"1"` |
 | `envie intermediador …` | Enviar CNPJ e identificador do marketplace |
-| `CFOP … não combina com a operação entre … e …` | Usar 5.xxx dentro da UF e 6.xxx entre UFs, pela UF de entrega |
-| `entrega.cpfCnpj é obrigatório …` | Enviar o documento de quem recebe ou retirar `entrega.nome` |
-| `entrega.codigoMunicipioIbge … não é de …` | Corrigir o município ou a UF da entrega |
+| `CFOP … não combina com a operação entre … e …` | Usar 5.xxx (ou 1.xxx na entrada) dentro da UF e 6.xxx (ou 2.xxx) entre UFs, pela UF de entrega ou retirada |
+| `entrega.cpfCnpj é obrigatório …` | Enviar o documento da pessoa ou deixar de enviar `nome`. Vale também para `retirada` |
+| `entrega.codigoMunicipioIbge … não é de …` | Corrigir o município ou a UF do local. Vale também para `retirada` |
+| `entrega só é aceita em nota de saída …` | Em devolução de venda, usar `retirada` |
+| `retirada só é aceita em nota de entrada …` | Em venda, usar `entrega` |
 | `descricaoPagamento é obrigatório …` | Descrever a forma de pagamento 99 |
 
 ## Ainda não aceito
 
 - Diferimento (CST 51) e combustíveis (CST 02, 15, 53 e 61)
 - ICMS desonerado
-- Devolução de uma venda que foi entregue em UF diferente da UF do comprador
 - Entrega em domicílio com DANFE simplificado (`presencaComprador: "4"`)
 
 Se o seu cliente precisa de algum desses casos, fale com o suporte do emissor antes de integrar.
@@ -356,6 +434,7 @@ Se o seu cliente precisa de algum desses casos, fale com o suporte do emissor an
 - [ ] CNPJ e identificador de cada marketplace no cadastro
 - [ ] Endereço de entrega enviado quando for diferente do endereço do comprador
 - [ ] CFOP, ICMS e DIFAL calculados pela UF de entrega
+- [ ] Local de entrega gravado na venda e enviado como `retirada` na devolução
 - [ ] DIFAL calculado nas vendas a consumidor de outro estado
 
 ### Testes em homologação
@@ -372,6 +451,7 @@ Se o seu cliente precisa de algum desses casos, fale com o suporte do emissor an
 | Consumidor de outra UF, sem DIFAL | 400 |
 | Comprador da sua UF, entrega em outra UF, com CFOP 6.xxx e DIFAL | 201, `AUTORIZADA`, ou rejeição 523 conforme a UF |
 | Comprador de outra UF, entrega na sua UF, com CFOP 5.xxx | 201, `AUTORIZADA` |
+| Devolução da venda entregue em outra UF, com `retirada`, CFOP 2.xxx e DIFAL | 201, `AUTORIZADA`, ou rejeição 523 conforme a UF |
 
 ## Referências
 

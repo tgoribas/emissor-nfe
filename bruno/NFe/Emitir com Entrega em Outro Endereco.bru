@@ -78,6 +78,16 @@ body:json {
   }
 }
 
+script:post-response {
+  const body = res.getBody();
+  if (body && body.id) {
+    bru.setEnvVar("notaFiscalId", body.id);
+  }
+  if (body && body.chaveAcesso) {
+    bru.setEnvVar("chaveAcesso", body.chaveAcesso);
+  }
+}
+
 docs {
   Exige emitente do Regime Normal de SP. Campos em docs/integracao-icms-st-e-internet.md.
 }

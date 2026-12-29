@@ -245,6 +245,7 @@ Envie a chave como texto: ela pode ter letras, por causa do CNPJ alfanumérico.
 | Receber de volta uma venda sua | `"0"` (entrada) | 1.xxx ou 2.xxx, ex.: 1202 | Cliente |
 
 - Na devolução ao fornecedor, envie `consumidorFinal: "0"`, `indicadorIeDest` e `inscricaoEstadual`. O padrão da API é consumidor final.
+- Se a venda foi entregue em endereço diferente do endereço do comprador, envie também [`retirada`](integracao-icms-st-e-internet.md#devolução-dessas-vendas).
 - Frete, desconto e outros valores da nota devem ser só da parte devolvida. O emissor os divide entre os itens.
 
 ```json
