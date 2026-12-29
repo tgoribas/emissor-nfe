@@ -3,6 +3,7 @@ import { EmitirNfeDto, ItemNfeDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { AmbienteSefazEnum } from '../../emitente/enum/ambiente-sefaz.enum';
 import { formatarDataFiscal, parseDataFiscal } from '../../../common/utils/data-fiscal.util';
+import { validarFinalidade } from '../../nota-fiscal/validacao/validar-finalidade';
 import { IbsCbsService } from '../../tributacao/ibs-cbs.service';
 import { IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
 import { buildIbsCbsItemXml, buildIbsCbsTotalXml } from '../../tributacao/ibs-cbs.xml';
@@ -36,6 +37,7 @@ export class SefazXmlBuilderService {
         (process.env.SEFAZ_DEFAULT_AMBIENTE as AmbienteSefazEnum) ||
         AmbienteSefazEnum.HOMOLOGACAO;
 
+    validarFinalidade(dto, emitente);
     const ibsCbs = this.calcularIbsCbs(emitente, dto);
 
     const cUF = emitente.codigoMunicipioIbge.substring(0, 2);
@@ -50,7 +52,8 @@ export class SefazXmlBuilderService {
 
     const tpNF = dto.tipoDocumento || '1';
     const finNFe = dto.finalidadeEmissao || '1';
-    const indPres = dto.presencaComprador || '1';
+    // Complementar e ajuste não têm comprador presente (0 = não se aplica)
+    const indPres = dto.presencaComprador || (['2', '3'].includes(finNFe) ? '0' : '1');
     const indFinal = dto.consumidorFinal || '1';
 
     // Regra Destino: 1 = Interna (mesma UF), 2 = Interestadual, 3 = Exterior
@@ -137,6 +140,7 @@ export class SefazXmlBuilderService {
           ${pedidoTag}
         </prod>
         ${impostoXml}
+        ${this.buildReferenciaItemXml(item)}
       </det>`;
       })
       .join('');
@@ -177,7 +181,10 @@ export class SefazXmlBuilderService {
     const cobrancaXml = this.buildCobrancaXml(dto.cobranca, vNF, vDesc);
 
     // Pagamento
-    const pagamentoXml = this.buildPagamentoXml(dto.pagamentos, vNF);
+    const semPagamento = ['3', '4'].includes(finNFe) || (finNFe === '2' && vNF === 0);
+    const pagamentoXml = semPagamento
+      ? '<pag><detPag><tPag>90</tPag><vPag>0.00</vPag></detPag></pag>'
+      : this.buildPagamentoXml(dto.pagamentos, vNF);
 
     const infCpl = dto.informacoesComplementares
       ? `<infCpl>${this.escapeXml(dto.informacoesComplementares)}</infCpl>`
@@ -212,6 +219,7 @@ export class SefazXmlBuilderService {
       <indPres>${indPres}</indPres>
       <procEmi>0</procEmi>
       <verProc>1.0.0</verProc>
+      ${dto.chaveNotaReferenciada ? `<NFref><refNFe>${dto.chaveNotaReferenciada}</refNFe></NFref>` : ''}
     </ide>
     <emit>
       <CNPJ>${emitente.cnpj.replace(/\D/g, '')}</CNPJ>
@@ -358,6 +366,13 @@ export class SefazXmlBuilderService {
     }
 
     return `<imposto>${icmsXml}${ipiXml}${pisXml}${cofinsXml}${difalXml}${ibsCbsXml}</imposto>`;
+  }
+
+  /** Grupo det/DFeReferenciado (VC01): nota de origem do item devolvido. */
+  private buildReferenciaItemXml(item: ItemNfeDto): string {
+    if (!item.chaveNotaReferenciada) return '';
+    const nItem = item.numeroItemReferenciado ? `<nItem>${item.numeroItemReferenciado}</nItem>` : '';
+    return `<DFeReferenciado><chaveAcesso>${item.chaveNotaReferenciada}</chaveAcesso>${nItem}</DFeReferenciado>`;
   }
 
   private buildTransporteXml(transporte?: any): string {
