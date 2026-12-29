@@ -258,7 +258,7 @@ Em devolução de várias notas, envie a chave em cada item. Regras e exemplos: 
 
 ### Substituição tributária, internet e DIFAL
 
-Para o Regime Normal, o emissor aceita ICMS-ST (CST 10, 30, 60, 70 e 90), venda pela internet ou marketplace e DIFAL.
+Para o Regime Normal, o emissor aceita ICMS-ST (CST 10, 30, 60, 70 e 90), venda pela internet ou marketplace, entrega em outro endereço e DIFAL.
 Os valores de ICMS vêm do sistema de origem; dados incompletos respondem 400. Campos e exemplos: [guia de ST e venda pela internet](docs/integracao-icms-st-e-internet.md).
 
 ### ⚡ Eventos Fiscais

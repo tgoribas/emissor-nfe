@@ -1,0 +1,89 @@
+meta {
+  name: Emitir com Entrega em Outro Endereco
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/nfe/emitir
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "emitenteId": "{{emitenteId}}",
+    "referenciaExterna": "PRESENTE-6001",
+    "naturezaOperacao": "VENDA DE MERCADORIA",
+    "presencaComprador": "2",
+    "indicadorIntermediador": "0",
+    "consumidorFinal": "1",
+    "destinatario": {
+      "cpfCnpj": "12345678909",
+      "nome": "Cliente Exemplo",
+      "indicadorIeDest": "9",
+      "logradouro": "Avenida Paulista",
+      "numero": "1000",
+      "bairro": "Bela Vista",
+      "codigoMunicipioIbge": "3550308",
+      "municipio": "Sao Paulo",
+      "uf": "SP",
+      "cep": "01310100"
+    },
+    "entrega": {
+      "nome": "Beatriz Exemplo",
+      "cpfCnpj": "11144477735",
+      "logradouro": "Avenida Afonso Pena",
+      "numero": "1000",
+      "bairro": "Centro",
+      "codigoMunicipioIbge": "3106200",
+      "municipio": "Belo Horizonte",
+      "uf": "MG",
+      "cep": "30130002"
+    },
+    "itens": [
+      {
+        "codigo": "PROD-001",
+        "descricao": "Teclado USB",
+        "ncm": "84716052",
+        "cfop": "6108",
+        "unidadeComercial": "UN",
+        "quantidadeComercial": 2,
+        "valorUnitario": 50,
+        "origem": "0",
+        "icmsCst": "00",
+        "icmsBaseCalculo": 100,
+        "icmsAliquota": 12,
+        "icmsValorTotal": 12,
+        "icmsBaseCalculoUfDestino": 100,
+        "icmsAliquotaInternaUfDestino": 18,
+        "icmsValorUfDestino": 6,
+        "pisCst": "01",
+        "pisBaseCalculo": 82,
+        "pisAliquota": 1.65,
+        "pisValor": 1.35,
+        "cofinsCst": "01",
+        "cofinsBaseCalculo": 82,
+        "cofinsAliquota": 7.6,
+        "cofinsValor": 6.23,
+        "ibsCbsClassificacaoTributaria": "000001",
+        "ibsCbsBaseCalculo": 74.42
+      }
+    ],
+    "pagamentos": [{ "formaPagamento": "17", "valorPagamento": 100 }]
+  }
+}
+
+docs {
+  Exige emitente do Regime Normal de SP. Campos em docs/integracao-icms-st-e-internet.md.
+}
+
+tests {
+  test("deve criar a nota (201)", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

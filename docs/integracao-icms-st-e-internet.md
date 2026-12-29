@@ -10,6 +10,7 @@ Atualizado em 29/12/2026. Vale para emitentes do **Regime Normal** (`regimeTribu
 |---|---|
 | vende produto com substituição tributária (ST) | [Substituição tributária](#substituição-tributária) |
 | vende pela internet, telefone ou marketplace | [Venda a distância](#venda-a-distância) |
+| entrega em endereço diferente do endereço do comprador | [Entrega em outro endereço](#entrega-em-outro-endereço) |
 | vende a consumidor final de outro estado, por qualquer canal | [DIFAL](#difal) |
 
 O emissor **não calcula ICMS, ICMS-ST, FCP nem DIFAL**: seu sistema envia as bases, as alíquotas e os valores. O emissor confere se os dados estão completos, soma os totais e monta o XML.
@@ -176,11 +177,57 @@ O indicador é obrigatório em vendas. Em devolução, complementar e ajuste, é
 
 `descricaoPagamento` só é aceito com `"99"`.
 
+## Entrega em outro endereço
+
+Use o objeto `entrega` quando a mercadoria vai para um endereço diferente do endereço do comprador: presente, entrega no trabalho ou retirada na loja. O `destinatario` continua sendo **quem comprou**.
+
+| Campo em `entrega` | Obrigatório | Descrição |
+|---|---|---|
+| `logradouro`, `numero`, `bairro` | Sim | Endereço |
+| `codigoMunicipioIbge`, `municipio`, `uf`, `cep` | Sim | O código do município precisa ser da UF informada |
+| `complemento`, `telefone` | Não | |
+| `nome` e `cpfCnpj` | Não | Quem recebe, se não for o comprador. Ao enviar `nome`, envie também `cpfCnpj` |
+
+```json
+{
+  "entrega": {
+    "nome": "Beatriz Exemplo",
+    "cpfCnpj": "11144477735",
+    "logradouro": "Avenida Afonso Pena",
+    "numero": "1000",
+    "bairro": "Centro",
+    "codigoMunicipioIbge": "3106200",
+    "municipio": "Belo Horizonte",
+    "uf": "MG",
+    "cep": "30130002"
+  }
+}
+```
+
+- **Não tem o CPF de quem recebe?** Envie só o endereço. A nota usa o documento do comprador.
+- Envie `entrega` somente se o endereço for diferente, e só em nota de saída.
+- O DANFE mostra o local de entrega nas informações complementares.
+
+### A UF de entrega define o imposto
+
+É a UF onde a mercadoria é **entregue**, não a do comprador, que define o CFOP, a alíquota de ICMS e o estado que recebe o DIFAL. Exemplos para um emitente de SP que vende a consumidor final:
+
+| Comprador | Entrega | CFOP | DIFAL |
+|---|---|---|---|
+| SP | SP | 5.xxx | Não |
+| SP | MG | 6.xxx | Para MG |
+| MG | SP, inclusive retirada na loja | 5.xxx | Não |
+| MG | BA | 6.xxx, alíquota de 7% | Para a BA |
+
+Calcule os impostos **depois** de conhecer o endereço de entrega.
+
+Quando o comprador e a entrega estão em UFs diferentes, algumas SEFAZ podem rejeitar a nota (rejeições 521 e 523, opcionais por UF). Teste esses casos em homologação. Se o comprador for contribuinte do ICMS, confirme antes com a contabilidade se a entrega em outra UF é permitida.
+
 ## DIFAL
 
 Quem vende a consumidor final não contribuinte de outro estado deve a esse estado a diferença entre as alíquotas de ICMS. O DIFAL é **obrigatório** quando todas as condições são verdadeiras:
 
-- destinatário de outra UF;
+- mercadoria entregue em outra UF (a de `entrega`, se enviada; senão, a do destinatário);
 - `consumidorFinal: "1"` (padrão da API);
 - `indicadorIeDest: "9"` (padrão da API quando não há inscrição estadual);
 - item tributado (CST diferente de 40 e 41).
@@ -285,13 +332,16 @@ A nota não é criada e nenhum número é consumido. `message` traz a lista de p
 | `em venda com DIFAL, envie o FCP em fcpValorUfDestino …` | Mover o FCP para os campos da UF de destino |
 | `envie indicadorIntermediador …` | Enviar `"0"` ou `"1"` |
 | `envie intermediador …` | Enviar CNPJ e identificador do marketplace |
+| `CFOP … não combina com a operação entre … e …` | Usar 5.xxx dentro da UF e 6.xxx entre UFs, pela UF de entrega |
+| `entrega.cpfCnpj é obrigatório …` | Enviar o documento de quem recebe ou retirar `entrega.nome` |
+| `entrega.codigoMunicipioIbge … não é de …` | Corrigir o município ou a UF da entrega |
 | `descricaoPagamento é obrigatório …` | Descrever a forma de pagamento 99 |
 
 ## Ainda não aceito
 
 - Diferimento (CST 51) e combustíveis (CST 02, 15, 53 e 61)
 - ICMS desonerado
-- Entrega em endereço diferente do endereço do destinatário
+- Devolução de uma venda que foi entregue em UF diferente da UF do comprador
 - Entrega em domicílio com DANFE simplificado (`presencaComprador: "4"`)
 
 Se o seu cliente precisa de algum desses casos, fale com o suporte do emissor antes de integrar.
@@ -304,6 +354,8 @@ Se o seu cliente precisa de algum desses casos, fale com o suporte do emissor an
 - [ ] ICMS-ST e FCP da ST somados ao pagamento e às parcelas
 - [ ] `presencaComprador` conforme o canal de venda
 - [ ] CNPJ e identificador de cada marketplace no cadastro
+- [ ] Endereço de entrega enviado quando for diferente do endereço do comprador
+- [ ] CFOP, ICMS e DIFAL calculados pela UF de entrega
 - [ ] DIFAL calculado nas vendas a consumidor de outro estado
 
 ### Testes em homologação
@@ -318,7 +370,10 @@ Se o seu cliente precisa de algum desses casos, fale com o suporte do emissor an
 | Internet sem `indicadorIntermediador` | 400 |
 | Consumidor de outra UF, com DIFAL | 201, `AUTORIZADA` |
 | Consumidor de outra UF, sem DIFAL | 400 |
+| Comprador da sua UF, entrega em outra UF, com CFOP 6.xxx e DIFAL | 201, `AUTORIZADA`, ou rejeição 523 conforme a UF |
+| Comprador de outra UF, entrega na sua UF, com CFOP 5.xxx | 201, `AUTORIZADA` |
 
 ## Referências
 
 - [Documentos técnicos da NF-e](https://dfe-portal.svrs.rs.gov.br/Nfe/Documentos): MOC 7.0 Anexo I (ICMS, ST e DIFAL), NT 2020.006 (intermediador), NT 2023.004 (pagamento) e NT 2025.002 v1.62
+- [Lei Complementar 190/2022](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp190.htm): DIFAL devido à UF onde a mercadoria é entregue
