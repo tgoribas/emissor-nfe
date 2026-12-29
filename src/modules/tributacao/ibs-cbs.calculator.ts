@@ -43,11 +43,15 @@ function conferir(nome: string, informado: number | undefined, esperado: number,
   }
 }
 
-/** Calcula IBS/CBS do item. `dataEmissao` é o dia fiscal (AAAA-MM-DD) usado em dhEmi. */
+/**
+ * Calcula IBS/CBS do item. `dataEmissao` é o dia fiscal (AAAA-MM-DD) usado em dhEmi.
+ * `anoMesOrigem` (AAAA-MM) é o da nota referenciada em complementar e devolução.
+ */
 export function calcularIbsCbsItem(
   item: ItemNfeDto,
   dataEmissao: string,
   finalidade: string,
+  anoMesOrigem?: string,
 ): IbsCbsItem {
   const classificacao = obterClassificacao(
     item.ibsCbsClassificacaoTributaria,
@@ -61,9 +65,10 @@ export function calcularIbsCbsItem(
     throw new Error(`ibsCbsBaseCalculo é obrigatório para o cClassTrib ${classificacao.codigo}`);
   }
 
-  const padrao = obterAliquotas(dataEmissao);
   // Complementar e devolução seguem a nota de origem; nas demais a alíquota é a da tabela.
   const segueOrigem = finalidade === '2' || finalidade === '4';
+  // Antes de 2026 não havia IBS/CBS: vale a data de emissão.
+  const padrao = obterAliquotas(anoMesOrigem >= '2026' ? anoMesOrigem : dataEmissao);
   const aliquota = (nome: string, informada: number | undefined, tabela: number) => {
     if (segueOrigem) return informada ?? tabela;
     conferir(nome, informada, tabela, 0);
