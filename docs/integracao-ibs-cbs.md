@@ -4,6 +4,8 @@ Guia para desenvolvedores de sistemas (ERPs, lojas, sistemas de gestão) que emi
 
 Atualizado em 29/12/2026.
 
+Se o cliente vende com substituição tributária, pela internet ou a consumidores de outro estado, leia também o [guia de ST e venda pela internet](integracao-icms-st-e-internet.md).
+
 ## O que muda para o seu sistema
 
 A Reforma Tributária criou dois tributos, IBS e CBS, que precisam constar em cada item da NF-e. Para informá-los, a nota usa o **cClassTrib**, um código de 6 dígitos que define como o item é tributado.
