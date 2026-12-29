@@ -2,7 +2,7 @@
 
 Guia para desenvolvedores de sistemas (ERPs, lojas, sistemas de gestão) que emitem NF-e pela API do emissor.
 
-Atualizado em 28/12/2026.
+Atualizado em 29/12/2026.
 
 ## O que muda para o seu sistema
 
@@ -214,11 +214,129 @@ O código 201 indica que a nota foi enviada à SEFAZ, **não que foi autorizada*
 
 Os valores calculados de IBS e CBS não vêm em campos separados no JSON. Para guardá-los, leia o XML em `GET /api/v1/nfe/:id/xml`, nos grupos `IBSCBS` (por item) e `IBSCBSTot` (total).
 
-## Devolução, complementar e ajuste
+## Devolução e nota complementar
 
-Nessas finalidades (`finalidadeEmissao` 2, 3 e 4), o cClassTrib não é obrigatório. Em devolução e complementar com cClassTrib, envie também as alíquotas da **nota de origem** (`ibsUfAliquota`, `ibsMunAliquota` e `cbsAliquota`); sem elas, o emissor usa as da data atual.
+Vale para emitentes do Regime Normal. Para o Simples Nacional, fale com o suporte do emissor antes de implementar.
 
-A API ainda não recebe a chave da nota de origem, que a SEFAZ exige em devoluções e complementares. Fale com o suporte do emissor antes de implementar essas notas.
+### Campos
+
+| Campo | Onde | Uso |
+|---|---|---|
+| `finalidadeEmissao` | nota | `"2"` complementar, `"4"` devolução |
+| `chaveNotaReferenciada` | nota | Chave da nota de origem, 44 caracteres sem pontuação |
+| `chaveNotaReferenciada` | item | Só em devolução, quando os itens vêm de notas diferentes |
+| `numeroItemReferenciado` | item | Número do item na nota de origem. Opcional, mas recomendado |
+| `percentualDevolvido` e `ipiDevolvidoValor` | item | Só em devolução: IPI cobrado na origem, se quem devolve não é contribuinte do IPI |
+| `informacoesAdicionais` | item | Texto livre. Informe o motivo da devolução se houver IPI devolvido |
+
+Envie a chave como texto: ela pode ter letras, por causa do CNPJ alfanumérico.
+
+### Devolução
+
+- Envie a chave **na nota ou nos itens, nunca nos dois**. Se for nos itens, todos precisam ter chave.
+- Não envie `pagamentos`. O emissor informa "90 - Sem pagamento".
+- Use CFOP de devolução. O `tipoDocumento` acompanha o CFOP:
+
+| Situação | `tipoDocumento` | CFOP | Destinatário |
+|---|---|---|---|
+| Devolver uma compra ao fornecedor | `"1"` (saída) | 5.xxx ou 6.xxx, ex.: 5202 | Fornecedor |
+| Receber de volta uma venda sua | `"0"` (entrada) | 1.xxx ou 2.xxx, ex.: 1202 | Cliente |
+
+- Na devolução ao fornecedor, envie `consumidorFinal: "0"`, `indicadorIeDest` e `inscricaoEstadual`. O padrão da API é consumidor final.
+- Frete, desconto e outros valores da nota devem ser só da parte devolvida. O emissor os divide entre os itens.
+
+```json
+{
+  "emitenteId": "3f2b8c1e-5d4a-4b6f-8a9c-1d2e3f4a5b6c",
+  "referenciaExterna": "DEVOLUCAO-2001",
+  "naturezaOperacao": "DEVOLUCAO DE COMPRA",
+  "finalidadeEmissao": "4",
+  "tipoDocumento": "1",
+  "consumidorFinal": "0",
+  "chaveNotaReferenciada": "35261244555666000181550010000000011123456788",
+  "destinatario": {
+    "cpfCnpj": "44555666000181",
+    "nome": "Fornecedor Exemplo Ltda",
+    "indicadorIeDest": "1",
+    "inscricaoEstadual": "110042490114",
+    "logradouro": "Rua do Comercio",
+    "numero": "500",
+    "bairro": "Centro",
+    "codigoMunicipioIbge": "3550308",
+    "uf": "SP",
+    "cep": "01310100"
+  },
+  "itens": [
+    {
+      "codigo": "PROD-001",
+      "descricao": "Teclado USB",
+      "ncm": "84716052",
+      "cfop": "5202",
+      "unidadeComercial": "UN",
+      "quantidadeComercial": 1,
+      "valorUnitario": 50,
+      "icmsCst": "00",
+      "icmsBaseCalculo": 50,
+      "icmsAliquota": 18,
+      "icmsValorTotal": 9,
+      "pisCst": "49",
+      "cofinsCst": "49",
+      "ibsCbsClassificacaoTributaria": "000001",
+      "ibsCbsBaseCalculo": 37.21
+    }
+  ]
+}
+```
+
+### Nota complementar
+
+- Envie `chaveNotaReferenciada` **na nota**. Só uma origem por nota, do mesmo emitente e da mesma UF. A origem não pode ser cancelada nem outra complementar.
+- Envie **somente a diferença**, não os valores cheios.
+- **Diferença de imposto:** use `quantidadeComercial: 0`, `valorUnitario: 0` e preencha só o imposto que falta. O total fica zerado e o emissor informa "Sem pagamento".
+- **Diferença de preço ou quantidade:** envie a diferença nos campos do item e em `pagamentos`.
+
+```json
+{
+  "emitenteId": "3f2b8c1e-5d4a-4b6f-8a9c-1d2e3f4a5b6c",
+  "referenciaExterna": "COMPLEMENTAR-3001",
+  "naturezaOperacao": "COMPLEMENTO DE ICMS",
+  "finalidadeEmissao": "2",
+  "chaveNotaReferenciada": "35261211222333000181550010000000011123456788",
+  "destinatario": {
+    "cpfCnpj": "12345678909",
+    "nome": "Cliente Exemplo",
+    "logradouro": "Avenida Paulista",
+    "numero": "1000",
+    "bairro": "Bela Vista",
+    "codigoMunicipioIbge": "3550308",
+    "uf": "SP",
+    "cep": "01310100"
+  },
+  "itens": [
+    {
+      "codigo": "PROD-001",
+      "descricao": "Complemento de ICMS",
+      "ncm": "84716052",
+      "cfop": "5102",
+      "unidadeComercial": "UN",
+      "quantidadeComercial": 0,
+      "valorUnitario": 0,
+      "icmsCst": "00",
+      "icmsValorTotal": 18
+    }
+  ]
+}
+```
+
+### IBS/CBS nessas notas (Regime Normal)
+
+- **Origem de 2027 em diante:** o cClassTrib é obrigatório, como em uma nota normal.
+- **Origem até 2026:** o cClassTrib é opcional.
+- O emissor usa as alíquotas do ano da **nota de origem**, lido na chave. Não é preciso enviá-las.
+
+### Ajuste (`finalidadeEmissao: "3"`)
+
+Não envie cClassTrib nem `pagamentos`. O grupo de IBS/CBS deixará de ser aceito nessas notas.
 
 ## Checklist
 
@@ -229,6 +347,7 @@ A API ainda não recebe a chave da nota de origem, que a SEFAZ exige em devoluç
 - [ ] IBS e CBS fora do total e da cobrança até 28/02/2027
 - [ ] Mensagens de erro 400 exibidas ao usuário
 - [ ] Verificação do `status` nas respostas 201
+- [ ] Chave da nota de origem gravada e enviada em devoluções e complementares
 - [ ] Produtos existentes classificados antes da entrada em produção
 
 ### Testes em homologação
@@ -241,6 +360,9 @@ A API ainda não recebe a chave da nota de origem, que a SEFAZ exige em devoluç
 | Item sem cClassTrib | 400 |
 | `000001` com `ibsCbsCst: "200"` | 400 |
 | Nota com itens de códigos diferentes | 201, `AUTORIZADA` |
+| Devolução com `chaveNotaReferenciada` | 201, `AUTORIZADA` |
+| Devolução sem `chaveNotaReferenciada` | 400 |
+| Complementar de ICMS com quantidade zero | 201, `AUTORIZADA` |
 
 ## Referências
 

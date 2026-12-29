@@ -251,6 +251,11 @@ Para emitentes do Regime Normal, envie em cada item:
 O emissor calcula alíquotas e valores. Se forem enviados e divergirem, a API responde 400.
 Atualize a tabela oficial com `npm run cclasstrib:atualizar` e revise o diff antes do commit.
 
+### Devolução e nota complementar
+
+Envie `finalidadeEmissao` (`"2"` complementar, `"4"` devolução) e a chave da nota de origem em `chaveNotaReferenciada`.
+Em devolução de várias notas, envie a chave em cada item. Regras e exemplos: [guia de integração](docs/integracao-ibs-cbs.md#devolução-e-nota-complementar).
+
 ### ⚡ Eventos Fiscais
 
 | Método | Rota | Autenticação | Descrição |

@@ -1,0 +1,69 @@
+meta {
+  name: Emitir Devolucao
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/nfe/emitir
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "emitenteId": "{{emitenteId}}",
+    "referenciaExterna": "DEVOLUCAO-2001",
+    "naturezaOperacao": "DEVOLUCAO DE COMPRA",
+    "finalidadeEmissao": "4",
+    "tipoDocumento": "1",
+    "consumidorFinal": "0",
+    "chaveNotaReferenciada": "{{chaveFornecedor}}",
+    "destinatario": {
+      "cpfCnpj": "44555666000181",
+      "nome": "Fornecedor Exemplo Ltda",
+      "indicadorIeDest": "1",
+      "inscricaoEstadual": "110042490114",
+      "logradouro": "Rua do Comercio",
+      "numero": "500",
+      "bairro": "Centro",
+      "codigoMunicipioIbge": "3550308",
+      "uf": "SP",
+      "cep": "01310100"
+    },
+    "itens": [
+      {
+        "codigo": "PROD-001",
+        "descricao": "Teclado USB",
+        "ncm": "84716052",
+        "cfop": "5202",
+        "unidadeComercial": "UN",
+        "quantidadeComercial": 1,
+        "valorUnitario": 50,
+        "icmsCst": "00",
+        "icmsBaseCalculo": 50,
+        "icmsAliquota": 18,
+        "icmsValorTotal": 9,
+        "pisCst": "49",
+        "cofinsCst": "49",
+        "ibsCbsClassificacaoTributaria": "000001",
+        "ibsCbsBaseCalculo": 37.21
+      }
+    ]
+  }
+}
+
+docs {
+  Preencha chaveFornecedor no ambiente com a chave de uma nota recebida
+  do fornecedor informado em destinatario.
+}
+
+tests {
+  test("deve criar a nota (201)", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
