@@ -8,7 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { NotaFiscalEntity } from './entity/nota-fiscal.entity';
 import { EmitirNfeDto } from './dto/emitir-nfe.dto';
-import { validarFinalidade } from './validacao/validar-finalidade';
+import { validarNota } from './validacao/validar-nota';
 import { StatusNfeEnum } from './enum/status-nfe.enum';
 import { TipoEmissaoNfeEnum } from './enum/tipo-emissao-nfe.enum';
 import { SerieNumeracaoService } from '../serie-numeracao/serie-numeracao.service';
@@ -85,7 +85,7 @@ export class NotaFiscalService {
     const codigoNumerico = Math.floor(10000000 + Math.random() * 90000000).toString();
 
     // Recusa dados inválidos antes de consumir numeração
-    validarFinalidade(dto, emitente);
+    validarNota(dto, emitente);
     this.xmlBuilder.calcularIbsCbs(emitente, dto);
 
     // 1. Reserva atômica do número da nota

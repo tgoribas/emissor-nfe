@@ -1,6 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
 import { calcularDvChave } from '../../../common/utils/chave-acesso.util';
-import { validarFinalidade } from './validar-finalidade';
+import { errosFinalidade } from './validar-finalidade';
 
 const comDv = (chave43: string) => `${chave43}${calcularDvChave(chave43)}`;
 const propria = comDv('3526121122233300018155001000000001112345678');
@@ -10,17 +9,9 @@ const item = (extra = {}) => ({ cfop: '5202', quantidadeComercial: 1, ...extra }
 const nota = (finalidadeEmissao: string, extra = {}, itens: any[] = [item()]) =>
   ({ finalidadeEmissao, itens, ...extra }) as any;
 
-const erros = (dto: any): string[] => {
-  try {
-    validarFinalidade(dto, emitente);
-    return [];
-  } catch (e) {
-    expect(e).toBeInstanceOf(BadRequestException);
-    return e.getResponse().message;
-  }
-};
+const erros = (dto: any): string[] => errosFinalidade(dto, emitente);
 
-describe('validarFinalidade', () => {
+describe('errosFinalidade', () => {
   it.each([
     ['devolução com chave na nota', nota('4', { chaveNotaReferenciada: fornecedor })],
     ['devolução com chave no item', nota('4', {}, [item({ chaveNotaReferenciada: fornecedor, numeroItemReferenciado: 2 })])],

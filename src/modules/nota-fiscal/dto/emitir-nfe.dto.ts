@@ -1,6 +1,7 @@
 import {
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -8,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Length,
   Max,
   MaxLength,
   Min,
@@ -124,7 +126,7 @@ export class ItemNfeDto {
   // ICMS
   @IsString()
   @IsOptional()
-  icmsCst?: string; // 00, 20, 40, 41, 50, etc.
+  icmsCst?: string; // 00, 10, 20, 30, 40, 41, 50, 60, 70 ou 90 (CSOSN no Simples)
 
   @IsString()
   @IsOptional()
@@ -145,6 +147,129 @@ export class ItemNfeDto {
   @IsNumber()
   @IsOptional()
   icmsValorTotal?: number;
+
+  // FCP da operação própria (CST 00, 10, 20, 70 e 90)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpPercentual?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpValor?: number;
+
+  // Substituição tributária
+  @IsString()
+  @IsOptional()
+  cest?: string; // 7 dígitos
+
+  // ICMS-ST cobrado nesta operação (CST 10, 30, 70 e 90)
+  @IsIn(['0', '1', '2', '3', '4', '5', '6'])
+  @IsOptional()
+  icmsStModBc?: string; // padrão: 4 (MVA), se icmsStMva for enviado
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStMva?: number; // %
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStReducaoBaseCalculo?: number; // %
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStAliquota?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStValor?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStPercentual?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStValor?: number;
+
+  // ICMS-ST retido em operação anterior (CST 60)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStRetidoBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStRetidoAliquota?: number; // pST: alíquota suportada pelo consumidor final
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsStRetidoValor?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsSubstitutoValor?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStRetidoBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStRetidoPercentual?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  fcpStRetidoValor?: number;
+
+  // ICMS efetivo (CST 60 a consumidor final, conforme a UF)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsEfetivoReducaoBaseCalculo?: number; // %
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsEfetivoBaseCalculo?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsEfetivoAliquota?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsEfetivoValor?: number;
 
   @IsString()
   @IsOptional()
@@ -361,6 +486,21 @@ export class PagamentoItemDto {
   @IsString()
   @IsOptional()
   indicadorPagamento?: string; // 0=A Vista, 1=A Prazo
+
+  @IsString()
+  @Length(2, 60)
+  @IsOptional()
+  descricaoPagamento?: string; // só com formaPagamento 99
+}
+
+export class IntermediadorDto {
+  @IsString()
+  @IsNotEmpty()
+  cnpj: string;
+
+  @IsString()
+  @Length(2, 60)
+  identificador: string; // usuário ou perfil do vendedor no marketplace
 }
 
 export class VolumeDto {
@@ -520,7 +660,17 @@ export class EmitirNfeDto {
 
   @IsString()
   @IsOptional()
-  presencaComprador?: string; // 0, 1, 2, 3, 4, 9
+  presencaComprador?: string; // 0, 1, 2 (internet), 3 (teleatendimento), 5, 9
+
+  @IsIn(['0', '1'])
+  @IsOptional()
+  indicadorIntermediador?: string; // 0 = site próprio ou sem intermediador, 1 = marketplace
+
+  @IsObject()
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IntermediadorDto)
+  intermediador?: IntermediadorDto;
 
   @IsString()
   @IsOptional()

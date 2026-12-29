@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { ChaveAcesso, lerChaveAcesso } from '../../../common/utils/chave-acesso.util';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { EmitirNfeDto } from '../dto/emitir-nfe.dto';
@@ -8,12 +7,11 @@ const CFOP_SEM_ORIGEM = ['5921', '6921'];
 
 /**
  * Confere os dados que dependem da finalidade: nota de origem, pagamento, CFOP e quantidade.
- * Lança BadRequestException com todos os problemas, antes de consumir numeração.
  */
-export function validarFinalidade(
+export function errosFinalidade(
   dto: EmitirNfeDto,
   emitente: Pick<EmitenteEntity, 'cnpj' | 'codigoMunicipioIbge'>,
-): void {
+): string[] {
   const finalidade = dto.finalidadeEmissao || '1';
   const complementar = finalidade === '2';
   const devolucao = finalidade === '4';
@@ -79,5 +77,5 @@ export function validarFinalidade(
     }
   });
 
-  if (erros.length) throw new BadRequestException(erros);
+  return erros;
 }
