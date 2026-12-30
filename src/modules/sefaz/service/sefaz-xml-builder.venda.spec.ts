@@ -84,3 +84,36 @@ it('entrega sem documento usa o do comprador, sem nome', () => {
 it('valida a operação também na prévia', () => {
   expect(() => gerar({ presencaComprador: '2' })).toThrow();
 });
+
+it('PIX e cartão levam o grupo card; boleto não', () => {
+  const xml = gerar({
+    pagamentos: [
+      { formaPagamento: '17', valorPagamento: 40 },
+      {
+        formaPagamento: '03', valorPagamento: 30, tipoIntegracao: '1', bandeira: '01',
+        cnpjInstituicaoPagamento: '11.222.333/0001-81', codigoAutorizacao: 'A1',
+      },
+      { formaPagamento: '15', valorPagamento: 30 },
+    ],
+  });
+  expect(xml).toMatch(/<vPag>40.00<\/vPag>\s*<card><tpIntegra>2<\/tpIntegra><\/card>\s*<\/detPag>/);
+  expect(xml).toContain('<card><tpIntegra>1</tpIntegra><CNPJ>11222333000181</CNPJ><tBand>01</tBand><cAut>A1</cAut></card>');
+  expect(xml.match(/<card>/g)).toHaveLength(2);
+});
+
+it('troca o travessão e usa o município do emitente', () => {
+  const builder = new SefazXmlBuilderService(new IbsCbsService());
+  const dto = {
+    naturezaOperacao: 'VENDA – BALCÃO', dataEmissao: '2026-12-29T10:00:00-03:00', itens: [item()],
+    destinatario: { cpfCnpj: '12345678909', nome: 'C', logradouro: 'R', numero: '1', bairro: 'C', codigoMunicipioIbge: '3550308', uf: 'SP', cep: '01310100' },
+  } as any;
+  const xml = builder.buildNfeXml('35261211222333000181550010000000011123456788', 1, 1,
+    { ...emitente, razaoSocial: 'TESTE LTDA – EPP', municipio: 'Jacareí' }, dto);
+  expect(xml).toContain('<natOp>VENDA - BALCÃO</natOp>');
+  expect(xml).toContain('<xNome>TESTE LTDA - EPP</xNome>');
+  expect(xml).toMatch(/<cMun>3550308<\/cMun>\s*<xMun>Jacareí<\/xMun>/);
+});
+
+it('recusa texto sem substituto', () => {
+  expect(() => gerar({ informacoesComplementares: 'Obrigado 🎁' })).toThrow();
+});

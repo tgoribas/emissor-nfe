@@ -24,6 +24,7 @@ import { EventoFiscalEntity } from '../evento-fiscal/entity/evento-fiscal.entity
 import { TipoEventoFiscalEnum } from '../evento-fiscal/enum/tipo-evento-fiscal.enum';
 import { calcularDvChave } from '../../common/utils/chave-acesso.util';
 import { parseDataFiscal } from '../../common/utils/data-fiscal.util';
+import { caracteresInvalidos, escaparXml } from '../../common/utils/texto-fiscal.util';
 
 @Injectable()
 export class NotaFiscalService {
@@ -277,8 +278,9 @@ export class NotaFiscalService {
     if (!justificativa || justificativa.length < 15 || justificativa.length > 255) {
       throw new BadRequestException('A justificativa de cancelamento deve ter entre 15 e 255 caracteres');
     }
+    this.exigirTextoAceito('justificativa', justificativa);
 
-    const detalheXml = `<descEvento>Cancelamento</descEvento><nProt>${nota.protocoloAutorizacao}</nProt><xJust>${this.escapeXml(justificativa)}</xJust>`;
+    const detalheXml = `<descEvento>Cancelamento</descEvento><nProt>${nota.protocoloAutorizacao}</nProt><xJust>${escaparXml(justificativa)}</xJust>`;
 
     const resultadoEvento = await this.sefazService.transmitirEvento(
       nota.emitenteId,
@@ -355,6 +357,7 @@ export class NotaFiscalService {
     if (!correcao || correcao.length < 15 || correcao.length > 1000) {
       throw new BadRequestException('A correção deve ter entre 15 e 1000 caracteres');
     }
+    this.exigirTextoAceito('correcao', correcao);
 
     // Identifica próxima sequência
     const eventos = await this.eventoRepository.find({
@@ -365,7 +368,7 @@ export class NotaFiscalService {
     const xCondUso =
       'A Carta de Correcao e disciplinada pelo paragrafo 1o-A do art. 7o do Convenio S/N, de 15 de dezembro de 1970 e pode ser utilizada para regularizacao de erro ocorrido na emissao de documento fiscal, desde que o erro nao esteja relacionado com: I - as variaveis que determinam o valor do imposto tais como: base de calculo, aliquota, diferenca de preco, quantidade, valor da operacao ou da prestacao; II - a correcao de dados cadastrais que implique mudanca do remetente ou do destinatario; III - a data de emissao ou de saida.';
 
-    const detalheXml = `<descEvento>Carta de Correcao</descEvento><xCorrecao>${this.escapeXml(correcao)}</xCorrecao><xCondUso>${xCondUso}</xCondUso>`;
+    const detalheXml = `<descEvento>Carta de Correcao</descEvento><xCorrecao>${escaparXml(correcao)}</xCorrecao><xCondUso>${xCondUso}</xCondUso>`;
 
     const resultadoEvento = await this.sefazService.transmitirEvento(
       nota.emitenteId,
@@ -474,13 +477,10 @@ export class NotaFiscalService {
     });
   }
 
-  private escapeXml(text: string): string {
-    if (!text) return '';
-    return String(text)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
+  private exigirTextoAceito(campo: string, texto: string): void {
+    const invalidos = caracteresInvalidos(texto);
+    if (invalidos.length) {
+      throw new BadRequestException(`${campo} tem caracteres que a SEFAZ não aceita: ${invalidos.join(' ')}`);
+    }
   }
 }

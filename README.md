@@ -209,6 +209,8 @@ Prefixo global: `/api/v1`
 | `GET` | `/api/v1/emitentes/:id` | `x-api-key` | Detalhes de um emitente por ID |
 | `PUT` | `/api/v1/emitentes/:id` | `x-api-key` | Atualiza dados cadastrais do emitente |
 
+Envie `municipio` (nome da cidade) no cadastro do emitente: ele sai no endereço da nota. Sem ele, a nota leva a sigla da UF no lugar.
+
 ### 🔐 Certificados Digitais
 
 | Método | Rota | Autenticação | Descrição |

@@ -539,6 +539,24 @@ export class PagamentoItemDto {
   @Length(2, 60)
   @IsOptional()
   descricaoPagamento?: string; // só com formaPagamento 99
+
+  // Cartão (03 e 04) e PIX dinâmico (17)
+  @IsIn(['1', '2'])
+  @IsOptional()
+  tipoIntegracao?: string; // 1 = TEF, e-commerce ou POS integrado, 2 = não integrado (padrão)
+
+  @IsString()
+  @IsOptional()
+  cnpjInstituicaoPagamento?: string; // credenciadora do cartão ou instituição do PIX
+
+  @Matches(/^\d{2}$/, { message: 'bandeira deve ter 2 dígitos' })
+  @IsOptional()
+  bandeira?: string; // tBand: 01 = Visa, 02 = Mastercard, 99 = Outros, etc.
+
+  @IsString()
+  @Length(1, 128)
+  @IsOptional()
+  codigoAutorizacao?: string; // autorização do cartão ou identificador da transação PIX
 }
 
 export class IntermediadorDto {

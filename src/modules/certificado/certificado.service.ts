@@ -133,14 +133,22 @@ export class CertificadoService {
     return safeResult as any;
   }
 
-  async getCertificadoDecrypted(emitenteId: string) {
-    const cert = await this.certificadoRepository.findOne({
-      where: { emitenteId, ativo: true },
-    });
+  /** Única leitura que traz o PFX e a senha: as colunas ficam fora das consultas comuns (select: false). */
+  private async buscarAtivoComSegredos(emitenteId: string): Promise<CertificadoEntity> {
+    const cert = await this.certificadoRepository
+      .createQueryBuilder('cert')
+      .addSelect(['cert.arquivoPfxBase64', 'cert.senhaCriptografada'])
+      .where('cert.emitenteId = :emitenteId AND cert.ativo = true', { emitenteId })
+      .getOne();
 
     if (!cert) {
       throw new NotFoundException('Certificado digital ativo não encontrado para este emitente');
     }
+    return cert;
+  }
+
+  async getCertificadoDecrypted(emitenteId: string) {
+    const cert = await this.buscarAtivoComSegredos(emitenteId);
 
     return {
       pfxBuffer: this.decryptPfx(cert.arquivoPfxBase64),
@@ -149,13 +157,7 @@ export class CertificadoService {
   }
 
   async getCertificadoPem(emitenteId: string) {
-    const cert = await this.certificadoRepository.findOne({
-      where: { emitenteId, ativo: true },
-    });
-
-    if (!cert) {
-      throw new NotFoundException('Certificado digital ativo não encontrado para este emitente');
-    }
+    const cert = await this.buscarAtivoComSegredos(emitenteId);
 
     const senha = this.decrypt(cert.senhaCriptografada);
     const pfxBuffer = this.decryptPfx(cert.arquivoPfxBase64);
