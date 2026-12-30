@@ -31,10 +31,11 @@ export class CertificadoEntity {
   })
   tipo: CertificadoTipoEnum;
 
-  @Column({ type: 'text', name: 'arquivo_pfx_base64' })
+  // select: false impede que o certificado e a senha saiam nas respostas da API
+  @Column({ type: 'text', name: 'arquivo_pfx_base64', select: false })
   arquivoPfxBase64: string;
 
-  @Column({ type: 'text', name: 'senha_criptografada' })
+  @Column({ type: 'text', name: 'senha_criptografada', select: false })
   senhaCriptografada: string;
 
   @Column({ type: 'timestamp', name: 'validade_inicio', nullable: true })

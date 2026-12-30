@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { EmitirNfeDto, IntermediadorDto, ItemNfeDto, LocalDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
+import { EmitirNfeDto, IntermediadorDto, ItemNfeDto, LocalDto, PagamentoItemDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { AmbienteSefazEnum } from '../../emitente/enum/ambiente-sefaz.enum';
 import { formatarDataFiscal, parseDataFiscal } from '../../../common/utils/data-fiscal.util';
 import { ratear } from '../../../common/utils/ratear.util';
+import { escaparXml } from '../../../common/utils/texto-fiscal.util';
 import { lerOperacao, Operacao } from '../../nota-fiscal/validacao/operacao';
 import { validarNota } from '../../nota-fiscal/validacao/validar-nota';
+import { exigeGrupoCard } from '../../nota-fiscal/validacao/validar-pagamento';
 import { buildDifalItemXml, temDifal } from '../../tributacao/difal';
 import { IbsCbsService } from '../../tributacao/ibs-cbs.service';
 import { arredondar, IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
@@ -120,30 +122,30 @@ export class SefazXmlBuilderService {
         const ncmLimpo = item.ncm.replace(/\D/g, '');
         const cfopLimpo = item.cfop.replace(/\D/g, '');
         const cBenefTag = item.codigoBeneficioFiscal
-          ? `<cBenef>${this.escapeXml(item.codigoBeneficioFiscal)}</cBenef>`
+          ? `<cBenef>${escaparXml(item.codigoBeneficioFiscal)}</cBenef>`
           : '';
 
         const pedidoTag =
           item.pedidoCompra || item.numeroItemPedidoCompra
-            ? `${item.pedidoCompra ? `<xPed>${this.escapeXml(item.pedidoCompra)}</xPed>` : ''}${item.numeroItemPedidoCompra ? `<nItemPed>${this.escapeXml(item.numeroItemPedidoCompra)}</nItemPed>` : ''}`
+            ? `${item.pedidoCompra ? `<xPed>${escaparXml(item.pedidoCompra)}</xPed>` : ''}${item.numeroItemPedidoCompra ? `<nItemPed>${escaparXml(item.numeroItemPedidoCompra)}</nItemPed>` : ''}`
             : '';
 
         return `
       <det nItem="${nItem}">
         <prod>
-          <cProd>${this.escapeXml(item.codigo)}</cProd>
+          <cProd>${escaparXml(item.codigo)}</cProd>
           <cEAN>${cEAN}</cEAN>
-          <xProd>${this.escapeXml(item.descricao)}</xProd>
+          <xProd>${escaparXml(item.descricao)}</xProd>
           <NCM>${ncmLimpo}</NCM>
           ${item.cest ? `<CEST>${item.cest}</CEST>` : ''}
           ${cBenefTag}
           <CFOP>${cfopLimpo}</CFOP>
-          <uCom>${this.escapeXml(item.unidadeComercial)}</uCom>
+          <uCom>${escaparXml(item.unidadeComercial)}</uCom>
           <qCom>${Number(item.quantidadeComercial).toFixed(4)}</qCom>
           <vUnCom>${Number(item.valorUnitario).toFixed(4)}</vUnCom>
           <vProd>${vProd.toFixed(2)}</vProd>
           <cEANTrib>${cEAN}</cEANTrib>
-          <uTrib>${this.escapeXml(item.unidadeComercial)}</uTrib>
+          <uTrib>${escaparXml(item.unidadeComercial)}</uTrib>
           <qTrib>${Number(item.quantidadeComercial).toFixed(4)}</qTrib>
           <vUnTrib>${Number(item.valorUnitario).toFixed(4)}</vUnTrib>
           ${opcional('vFrete', freteItens[index])}${opcional('vSeg', seguroItens[index])}${opcional('vDesc', descontoItens[index])}${opcional('vOutro', outrosItens[index])}
@@ -151,7 +153,7 @@ export class SefazXmlBuilderService {
           ${pedidoTag}
         </prod>
         ${impostoXml}
-        ${this.buildImpostoDevolvidoXml(item)}${item.informacoesAdicionais ? `<infAdProd>${this.escapeXml(item.informacoesAdicionais)}</infAdProd>` : ''}
+        ${this.buildImpostoDevolvidoXml(item)}${item.informacoesAdicionais ? `<infAdProd>${escaparXml(item.informacoesAdicionais)}</infAdProd>` : ''}
         ${this.buildReferenciaItemXml(item)}
       </det>`;
       })
@@ -170,7 +172,7 @@ export class SefazXmlBuilderService {
     }
 
     const emailDestTag = dto.destinatario.email
-      ? `<email>${this.escapeXml(dto.destinatario.email)}</email>`
+      ? `<email>${escaparXml(dto.destinatario.email)}</email>`
       : '';
 
     const foneDestTag = dto.destinatario.telefone
@@ -196,10 +198,10 @@ export class SefazXmlBuilderService {
       : this.buildPagamentoXml(dto.pagamentos, vNF);
 
     const infCpl = dto.informacoesComplementares
-      ? `<infCpl>${this.escapeXml(dto.informacoesComplementares)}</infCpl>`
+      ? `<infCpl>${escaparXml(dto.informacoesComplementares)}</infCpl>`
       : '';
     const infAdFisco = dto.informacoesAdicionaisFisco
-      ? `<infAdFisco>${this.escapeXml(dto.informacoesAdicionaisFisco)}</infAdFisco>`
+      ? `<infAdFisco>${escaparXml(dto.informacoesAdicionaisFisco)}</infAdFisco>`
       : '';
     const infAdicXml =
       infCpl || infAdFisco ? `<infAdic>${infAdFisco}${infCpl}</infAdic>` : '';
@@ -210,7 +212,7 @@ export class SefazXmlBuilderService {
     <ide>
       <cUF>${cUF}</cUF>
       <cNF>${cNF}</cNF>
-      <natOp>${this.escapeXml(dto.naturezaOperacao)}</natOp>
+      <natOp>${escaparXml(dto.naturezaOperacao)}</natOp>
       <mod>55</mod>
       <serie>${serie}</serie>
       <nNF>${numero}</nNF>
@@ -233,14 +235,14 @@ export class SefazXmlBuilderService {
     </ide>
     <emit>
       <CNPJ>${emitente.cnpj.replace(/\D/g, '')}</CNPJ>
-      <xNome>${this.escapeXml(emitente.razaoSocial)}</xNome>
-      ${emitente.nomeFantasia ? `<xFant>${this.escapeXml(emitente.nomeFantasia)}</xFant>` : ''}
+      <xNome>${escaparXml(emitente.razaoSocial)}</xNome>
+      ${emitente.nomeFantasia ? `<xFant>${escaparXml(emitente.nomeFantasia)}</xFant>` : ''}
       <enderEmit>
-        <xLgr>${this.escapeXml(emitente.logradouro || 'Rua Principal')}</xLgr>
-        <nro>${this.escapeXml(emitente.numero || 'S/N')}</nro>
-        <xBairro>${this.escapeXml(emitente.bairro || 'Centro')}</xBairro>
+        <xLgr>${escaparXml(emitente.logradouro || 'Rua Principal')}</xLgr>
+        <nro>${escaparXml(emitente.numero || 'S/N')}</nro>
+        <xBairro>${escaparXml(emitente.bairro || 'Centro')}</xBairro>
         <cMun>${emitente.codigoMunicipioIbge}</cMun>
-        <xMun>${this.escapeXml(emitente.uf)}</xMun>
+        <xMun>${escaparXml(emitente.municipio || emitente.uf)}</xMun>
         <UF>${emitente.uf}</UF>
         <CEP>${(emitente.cep || '01001000').replace(/\D/g, '')}</CEP>
         <cPais>1058</cPais>
@@ -251,14 +253,14 @@ export class SefazXmlBuilderService {
     </emit>
     <dest>
       ${tagCpfCnpjDest}
-      <xNome>${this.escapeXml(xNomeDest)}</xNome>
+      <xNome>${escaparXml(xNomeDest)}</xNome>
       <enderDest>
-        <xLgr>${this.escapeXml(dto.destinatario.logradouro)}</xLgr>
-        <nro>${this.escapeXml(dto.destinatario.numero)}</nro>
-        ${dto.destinatario.complemento ? `<xCpl>${this.escapeXml(dto.destinatario.complemento)}</xCpl>` : ''}
-        <xBairro>${this.escapeXml(dto.destinatario.bairro)}</xBairro>
+        <xLgr>${escaparXml(dto.destinatario.logradouro)}</xLgr>
+        <nro>${escaparXml(dto.destinatario.numero)}</nro>
+        ${dto.destinatario.complemento ? `<xCpl>${escaparXml(dto.destinatario.complemento)}</xCpl>` : ''}
+        <xBairro>${escaparXml(dto.destinatario.bairro)}</xBairro>
         <cMun>${dto.destinatario.codigoMunicipioIbge}</cMun>
-        <xMun>${this.escapeXml(dto.destinatario.municipio || dto.destinatario.uf)}</xMun>
+        <xMun>${escaparXml(dto.destinatario.municipio || dto.destinatario.uf)}</xMun>
         <UF>${dto.destinatario.uf}</UF>
         <CEP>${dto.destinatario.cep.replace(/\D/g, '')}</CEP>
         <cPais>1058</cPais>
@@ -374,7 +376,7 @@ export class SefazXmlBuilderService {
     if (!local) return '';
     const doc = (local.cpfCnpj || documentoDestinatario).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
     const fone = (local.telefone || '').replace(/\D/g, '');
-    const tag = (nome: string, valor?: string) => (valor ? `<${nome}>${this.escapeXml(valor)}</${nome}>` : '');
+    const tag = (nome: string, valor?: string) => (valor ? `<${nome}>${escaparXml(valor)}</${nome}>` : '');
     return (
       `<${grupo}>` +
       tag(doc.length === 11 ? 'CPF' : 'CNPJ', doc) +
@@ -397,7 +399,7 @@ export class SefazXmlBuilderService {
   private buildIntermediadorXml(intermediador?: IntermediadorDto): string {
     if (!intermediador) return '';
     const cnpj = intermediador.cnpj.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
-    return `<infIntermed><CNPJ>${cnpj}</CNPJ><idCadIntTran>${this.escapeXml(intermediador.identificador)}</idCadIntTran></infIntermed>`;
+    return `<infIntermed><CNPJ>${cnpj}</CNPJ><idCadIntTran>${escaparXml(intermediador.identificador)}</idCadIntTran></infIntermed>`;
   }
 
   private buildTransporteXml(transporte?: any): string {
@@ -413,11 +415,11 @@ export class SefazXmlBuilderService {
       transportaXml = `
       <transporta>
         ${doc ? docTag : ''}
-        ${transporte.nome ? `<xNome>${this.escapeXml(transporte.nome)}</xNome>` : ''}
-        ${transporte.inscricaoEstadual ? `<IE>${this.escapeXml(transporte.inscricaoEstadual.replace(/\D/g, ''))}</IE>` : ''}
-        ${transporte.endereco ? `<xEnder>${this.escapeXml(transporte.endereco)}</xEnder>` : ''}
-        ${transporte.municipio ? `<xMun>${this.escapeXml(transporte.municipio)}</xMun>` : ''}
-        ${transporte.uf ? `<UF>${this.escapeXml(transporte.uf)}</UF>` : ''}
+        ${transporte.nome ? `<xNome>${escaparXml(transporte.nome)}</xNome>` : ''}
+        ${transporte.inscricaoEstadual ? `<IE>${escaparXml(transporte.inscricaoEstadual.replace(/\D/g, ''))}</IE>` : ''}
+        ${transporte.endereco ? `<xEnder>${escaparXml(transporte.endereco)}</xEnder>` : ''}
+        ${transporte.municipio ? `<xMun>${escaparXml(transporte.municipio)}</xMun>` : ''}
+        ${transporte.uf ? `<UF>${escaparXml(transporte.uf)}</UF>` : ''}
       </transporta>`;
     }
 
@@ -439,9 +441,9 @@ export class SefazXmlBuilderService {
     if (transporte.placaVeiculo) {
       veicTranspXml = `
       <veicTransp>
-        <placa>${this.escapeXml(transporte.placaVeiculo.replace(/[^a-zA-Z0-9]/g, ''))}</placa>
-        ${transporte.ufVeiculo ? `<UF>${this.escapeXml(transporte.ufVeiculo)}</UF>` : ''}
-        ${transporte.rntcVeiculo ? `<RNTC>${this.escapeXml(transporte.rntcVeiculo)}</RNTC>` : ''}
+        <placa>${escaparXml(transporte.placaVeiculo.replace(/[^a-zA-Z0-9]/g, ''))}</placa>
+        ${transporte.ufVeiculo ? `<UF>${escaparXml(transporte.ufVeiculo)}</UF>` : ''}
+        ${transporte.rntcVeiculo ? `<RNTC>${escaparXml(transporte.rntcVeiculo)}</RNTC>` : ''}
       </veicTransp>`;
     }
 
@@ -452,9 +454,9 @@ export class SefazXmlBuilderService {
           (v: any) => `
       <vol>
         ${v.quantidade ? `<qVol>${v.quantidade}</qVol>` : ''}
-        ${v.especie ? `<esp>${this.escapeXml(v.especie)}</esp>` : ''}
-        ${v.marca ? `<marca>${this.escapeXml(v.marca)}</marca>` : ''}
-        ${v.numero ? `<nVol>${this.escapeXml(v.numero)}</nVol>` : ''}
+        ${v.especie ? `<esp>${escaparXml(v.especie)}</esp>` : ''}
+        ${v.marca ? `<marca>${escaparXml(v.marca)}</marca>` : ''}
+        ${v.numero ? `<nVol>${escaparXml(v.numero)}</nVol>` : ''}
         ${v.pesoLiquido ? `<pesoL>${Number(v.pesoLiquido).toFixed(3)}</pesoL>` : ''}
         ${v.pesoBruto ? `<pesoB>${Number(v.pesoBruto).toFixed(3)}</pesoB>` : ''}
       </vol>`,
@@ -475,7 +477,7 @@ export class SefazXmlBuilderService {
       const f = cobranca.fatura;
       fatXml = `
       <fat>
-        ${f.numero ? `<nFat>${this.escapeXml(f.numero)}</nFat>` : ''}
+        ${f.numero ? `<nFat>${escaparXml(f.numero)}</nFat>` : ''}
         <vOrig>${Number(f.valorOriginal || vNF + vDesc).toFixed(2)}</vOrig>
         <vDesc>${Number(f.valorDesconto || vDesc).toFixed(2)}</vDesc>
         <vLiq>${Number(f.valorLiquido || vNF).toFixed(2)}</vLiq>
@@ -488,7 +490,7 @@ export class SefazXmlBuilderService {
         .map(
           (d: any) => `
       <dup>
-        <nDup>${this.escapeXml(d.numero)}</nDup>
+        <nDup>${escaparXml(d.numero)}</nDup>
         <dVenc>${d.dataVencimento}</dVenc>
         <vDup>${Number(d.valor).toFixed(2)}</vDup>
       </dup>`,
@@ -499,7 +501,7 @@ export class SefazXmlBuilderService {
     return `<cobr>${fatXml}${dupXml}</cobr>`;
   }
 
-  private buildPagamentoXml(pagamentos?: any[], vNF: number = 0): string {
+  private buildPagamentoXml(pagamentos?: PagamentoItemDto[], vNF: number = 0): string {
     if (!pagamentos || pagamentos.length === 0) {
       return `
     <pag>
@@ -517,13 +519,28 @@ export class SefazXmlBuilderService {
       <detPag>
         ${p.indicadorPagamento !== undefined ? `<indPag>${p.indicadorPagamento}</indPag>` : '<indPag>0</indPag>'}
         <tPag>${p.formaPagamento || '01'}</tPag>
-        ${p.descricaoPagamento ? `<xPag>${this.escapeXml(p.descricaoPagamento)}</xPag>` : ''}
+        ${p.descricaoPagamento ? `<xPag>${escaparXml(p.descricaoPagamento)}</xPag>` : ''}
         <vPag>${Number(p.valorPagamento).toFixed(2)}</vPag>
+        ${this.buildCardXml(p)}
       </detPag>`,
       )
       .join('');
 
     return `<pag>${detPagXml}</pag>`;
+  }
+
+  /** Grupo card (YA04). Sem dados da transação, o pagamento sai como não integrado. */
+  private buildCardXml(pagamento: PagamentoItemDto): string {
+    if (!exigeGrupoCard(pagamento.formaPagamento)) return '';
+    const cnpj = (pagamento.cnpjInstituicaoPagamento || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    const tag = (nome: string, valor?: string) => (valor ? `<${nome}>${escaparXml(valor)}</${nome}>` : '');
+    return (
+      `<card><tpIntegra>${pagamento.tipoIntegracao || '2'}</tpIntegra>` +
+      tag('CNPJ', cnpj) +
+      tag('tBand', pagamento.bandeira) +
+      tag('cAut', pagamento.codigoAutorizacao) +
+      '</card>'
+    );
   }
 
   /**
@@ -593,15 +610,5 @@ export class SefazXmlBuilderService {
   <idLote>${idLote}</idLote>
   ${xmlEventoAssinado.replace(/<\?xml.*?\?>/, '')}
 </envEvento>`.trim();
-  }
-
-  private escapeXml(text: string): string {
-    if (!text) return '';
-    return String(text)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
   }
 }

@@ -43,6 +43,11 @@ export class CreateEmitenteDto {
   codigoMunicipioIbge: string;
 
   @IsString()
+  @Length(2, 60, { message: 'Município deve ter entre 2 e 60 caracteres' })
+  @IsOptional()
+  municipio?: string;
+
+  @IsString()
   @IsOptional()
   logradouro?: string;
 

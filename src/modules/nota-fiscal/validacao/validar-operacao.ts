@@ -6,6 +6,7 @@ import { aliquotaInterestadual, ehVendaInterestadual, errosDifal, temDifal } fro
 import { errosIcms } from '../../tributacao/icms';
 import { EmitirNfeDto, ItemNfeDto } from '../dto/emitir-nfe.dto';
 import { lerOperacao, Operacao } from './operacao';
+import { errosPagamento } from './validar-pagamento';
 
 /** 4 (entrega em domicílio) exige DANFE simplificado, que o emissor não gera. */
 const PRESENCAS = ['0', '1', '2', '3', '5', '9'];
@@ -21,13 +22,7 @@ export function errosOperacao(
   const op = lerOperacao(dto, emitente);
   const erros = [...errosIntermediador(dto, op), ...errosLocais(dto, op)];
 
-  dto.pagamentos?.forEach((p) => {
-    if (p.formaPagamento === '99' && !p.descricaoPagamento) {
-      erros.push('descricaoPagamento é obrigatório para a formaPagamento 99');
-    } else if (p.formaPagamento !== '99' && p.descricaoPagamento) {
-      erros.push('descricaoPagamento só é aceito com a formaPagamento 99');
-    }
-  });
+  dto.pagamentos?.forEach((pagamento) => erros.push(...errosPagamento(pagamento)));
 
   const regime = emitente.regimeTributario || '3';
   dto.itens.forEach((item, indice) => {

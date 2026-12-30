@@ -66,6 +66,9 @@ export class EmitenteEntity {
   @Column({ type: 'varchar', length: 7, name: 'codigo_municipio_ibge' })
   codigoMunicipioIbge: string;
 
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  municipio: string;
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   logradouro: string;
 

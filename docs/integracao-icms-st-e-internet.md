@@ -177,6 +177,29 @@ O indicador é obrigatório em vendas. Em devolução, complementar e ajuste, é
 
 `descricaoPagamento` só é aceito com `"99"`.
 
+Em cartão (`"03"` e `"04"`) e PIX dinâmico (`"17"`), a SEFAZ exige os dados da transação. O emissor preenche o mínimo sozinho: se você não enviar nada, a nota sai como pagamento **não integrado**. Para informar a transação, use estes campos em cada item de `pagamentos`:
+
+| Campo | Descrição |
+|---|---|
+| `tipoIntegracao` | `"1"`: integrado ao sistema de venda (TEF, e-commerce, POS integrado). `"2"`: não integrado (padrão) |
+| `cnpjInstituicaoPagamento` | CNPJ da credenciadora do cartão ou da instituição do PIX. Obrigatório com `tipoIntegracao: "1"` |
+| `codigoAutorizacao` | Autorização do cartão ou identificador da transação PIX, até 128 caracteres. Obrigatório com `tipoIntegracao: "1"` |
+| `bandeira` | Só para cartão, 2 dígitos conforme a tabela da NF-e. Ex.: `"01"` Visa, `"02"` Mastercard |
+
+```json
+{
+  "pagamentos": [{
+    "formaPagamento": "17",
+    "valorPagamento": 100,
+    "tipoIntegracao": "1",
+    "cnpjInstituicaoPagamento": "11222333000181",
+    "codigoAutorizacao": "E1122233320261229100000000000001"
+  }]
+}
+```
+
+Esses campos não são aceitos nas outras formas de pagamento.
+
 ## Entrega em outro endereço
 
 Use o objeto `entrega` quando a mercadoria vai para um endereço diferente do endereço do comprador: presente, entrega no trabalho ou retirada na loja. O `destinatario` continua sendo **quem comprou**.
@@ -415,6 +438,9 @@ A nota não é criada e nenhum número é consumido. `message` traz a lista de p
 | `entrega só é aceita em nota de saída …` | Em devolução de venda, usar `retirada` |
 | `retirada só é aceita em nota de entrada …` | Em venda, usar `entrega` |
 | `descricaoPagamento é obrigatório …` | Descrever a forma de pagamento 99 |
+| `tipoIntegracao "1" exige …` | Enviar CNPJ da instituição e código de autorização, ou usar `"2"` |
+| `… só são aceitos com formaPagamento 03, 04 ou 17` | Deixar de enviar os dados da transação |
+| `… tem caracteres que a SEFAZ não aceita` | Retirar emojis e símbolos como € e ™. Travessões, aspas curvas e quebras de linha são trocados pelo emissor |
 
 ## Ainda não aceito
 
