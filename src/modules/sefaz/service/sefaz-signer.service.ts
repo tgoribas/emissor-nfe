@@ -5,7 +5,7 @@ import * as crypto from 'crypto';
 @Injectable()
 export class SefazSignerService {
   /**
-   * Assina digitalmente um XML de NF-e ou Evento no padrão XMLDSig / RSA-SHA1 exigido pela SEFAZ
+   * Assina digitalmente um XML de NF-e, Evento ou Inutilização no padrão XMLDSig / RSA-SHA1 exigido pela SEFAZ
    */
   signXml(xmlOriginal: string, pfxBuffer: Buffer, passphrase: string): string {
     try {
@@ -38,16 +38,16 @@ export class SefazSignerService {
       const certDer = forge.asn1.toDer(forge.pki.certificateToAsn1(certificado)).getBytes();
       const certBase64 = Buffer.from(certDer, 'binary').toString('base64');
 
-      // 3. Localiza a tag que será assinada (<infNFe> ou <infEvento>)
-      const tagMatch = xml.match(/<(infNFe|infEvento)\s+Id="([^"]+)"[^>]*>[\s\S]*?<\/\1>/);
+      // 3. Localiza a tag que será assinada (<infNFe>, <infEvento> ou <infInut>)
+      const tagMatch = xml.match(/<(infNFe|infEvento|infInut)\s+Id="([^"]+)"[^>]*>[\s\S]*?<\/\1>/);
       if (!tagMatch) {
-        throw new Error('Tag infNFe ou infEvento com atributo Id não encontrada no XML');
+        throw new Error('Tag infNFe, infEvento ou infInut com atributo Id não encontrada no XML');
       }
 
       const [tagConteudo, nomeTag, uriId] = tagMatch;
 
       // Canonicalização C14N: a tag leva o namespace herdado do pai, e aspas em texto ficam literais
-      const namespace = xml.match(/<(?:NFe|evento)\s[^>]*xmlns="([^"]+)"/)?.[1];
+      const namespace = xml.match(/<(?:NFe|evento|inutNFe)\s[^>]*xmlns="([^"]+)"/)?.[1];
       if (!namespace) throw new Error('Namespace da NF-e não encontrado no XML');
       const c14nTag = tagConteudo
         .replace(`<${nomeTag} `, `<${nomeTag} xmlns="${namespace}" `)
@@ -70,11 +70,13 @@ export class SefazSignerService {
       // 7. Monta o bloco <Signature>
       const signatureXml = `<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">${signedInfo}<SignatureValue>${signatureValue}</SignatureValue><KeyInfo><X509Data><X509Certificate>${certBase64}</X509Certificate></X509Data></KeyInfo></Signature>`;
 
-      // 8. Insere a assinatura antes do fechamento da tag pai (</NFe> ou </evento>)
+      // 8. Insere a assinatura antes do fechamento da tag pai (</NFe>, </evento> ou </inutNFe>)
       if (xml.includes('</NFe>')) {
         return xml.replace('</NFe>', `${signatureXml}</NFe>`);
       } else if (xml.includes('</evento>')) {
         return xml.replace('</evento>', `${signatureXml}</evento>`);
+      } else if (xml.includes('</inutNFe>')) {
+        return xml.replace('</inutNFe>', `${signatureXml}</inutNFe>`);
       }
 
       return `${xml}${signatureXml}`;

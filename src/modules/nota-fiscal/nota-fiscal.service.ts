@@ -5,25 +5,21 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { NotaFiscalEntity } from './entity/nota-fiscal.entity';
 import { EmitirNfeDto } from './dto/emitir-nfe.dto';
-import { validarNota } from './validacao/validar-nota';
 import { StatusNfeEnum } from './enum/status-nfe.enum';
-import { TipoEmissaoNfeEnum } from './enum/tipo-emissao-nfe.enum';
-import { SerieNumeracaoService } from '../serie-numeracao/serie-numeracao.service';
-import { TipoDocumentoFiscalEnum } from '../serie-numeracao/enum/tipo-documento-fiscal.enum';
 import { EmitenteService } from '../emitente/emitente.service';
 import { SefazXmlBuilderService } from '../sefaz/service/sefaz-xml-builder.service';
 import { SefazService } from '../sefaz/sefaz.service';
 import { DanfeService } from './service/danfe.service';
+import { EmissaoService, ORDEM_REFERENCIA } from './service/emissao.service';
 import { WebhookService } from '../webhook/webhook.service';
 import { WebhookEventoEnum } from '../webhook/enum/webhook-evento.enum';
 import { TenantService } from '../tenant/tenant.service';
 import { EventoFiscalEntity } from '../evento-fiscal/entity/evento-fiscal.entity';
 import { TipoEventoFiscalEnum } from '../evento-fiscal/enum/tipo-evento-fiscal.enum';
-import { calcularDvChave } from '../../common/utils/chave-acesso.util';
-import { parseDataFiscal } from '../../common/utils/data-fiscal.util';
+import { montarChaveAcesso } from '../../common/utils/chave-acesso.util';
 import { caracteresInvalidos, escaparXml } from '../../common/utils/texto-fiscal.util';
 
 @Injectable()
@@ -35,176 +31,27 @@ export class NotaFiscalService {
     private readonly notaFiscalRepository: Repository<NotaFiscalEntity>,
     @InjectRepository(EventoFiscalEntity)
     private readonly eventoRepository: Repository<EventoFiscalEntity>,
-    private readonly serieService: SerieNumeracaoService,
     private readonly emitenteService: EmitenteService,
     private readonly xmlBuilder: SefazXmlBuilderService,
     private readonly sefazService: SefazService,
     private readonly danfeService: DanfeService,
     private readonly webhookService: WebhookService,
     private readonly tenantService: TenantService,
-    private readonly dataSource: DataSource,
+    private readonly emissaoService: EmissaoService,
   ) {}
 
   /**
-   * Monta a chave de acesso de 44 dígitos padrão SEFAZ
+   * Emite a NF-e ou a NFC-e (ver EmissaoService)
    */
-  public gerarChaveAcesso(
-    codigoUf: string,
-    dataEmissao: Date,
-    cnpj: string,
-    modelo: string,
-    serie: number,
-    numero: number,
-    tipoEmissao: string,
-    codigoNumerico: string,
-  ): string {
-    const aa = dataEmissao.getFullYear().toString().substring(2);
-    const mm = String(dataEmissao.getMonth() + 1).padStart(2, '0');
-    const cnpjLimpo = cnpj.replace(/\D/g, '').padStart(14, '0');
-    const mod = modelo.padStart(2, '0');
-    const ser = String(serie).padStart(3, '0');
-    const num = String(numero).padStart(9, '0');
-    const tpEmis = tipoEmissao;
-    const cNF = codigoNumerico.padStart(8, '0');
-
-    const chave43 = `${codigoUf}${aa}${mm}${cnpjLimpo}${mod}${ser}${num}${tpEmis}${cNF}`;
-    const cDV = calcularDvChave(chave43);
-    return `${chave43}${cDV}`;
+  async emitir(tenantId: string, dto: EmitirNfeDto): Promise<NotaFiscalEntity> {
+    return this.emissaoService.emitir(tenantId, dto);
   }
 
   /**
-   * Emite a NF-e: reserva número, gera chave, constrói XML, assina e transmite à SEFAZ
+   * Consulta a nota na SEFAZ pela chave de acesso e atualiza a situação dela
    */
-  async emitir(tenantId: string, dto: EmitirNfeDto): Promise<NotaFiscalEntity> {
-    const emitente = await this.emitenteService.findByIdAndTenant(dto.emitenteId, tenantId);
-    const tenant = await this.tenantService.findById(tenantId);
-
-    const serie = dto.serie || 1;
-    const tipoEmissao = dto.tipoEmissao || TipoEmissaoNfeEnum.NORMAL;
-    const codigoUf = emitente.codigoMunicipioIbge.substring(0, 2);
-    const dataEmissao = parseDataFiscal(dto.dataEmissao);
-    const codigoNumerico = Math.floor(10000000 + Math.random() * 90000000).toString();
-
-    // Recusa dados inválidos antes de consumir numeração
-    validarNota(dto, emitente);
-    this.xmlBuilder.calcularIbsCbs(emitente, dto);
-
-    // 1. Reserva atômica do número da nota
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    let notaSalva: NotaFiscalEntity;
-    let numero: number;
-    let chaveAcesso: string;
-
-    try {
-      numero =
-        dto.numero ||
-        (await this.serieService.getNextNumberAndIncrement(
-          emitente.id,
-          serie,
-          TipoDocumentoFiscalEnum.NFE,
-          queryRunner.manager,
-        ));
-
-      chaveAcesso = this.gerarChaveAcesso(
-        codigoUf,
-        dataEmissao,
-        emitente.cnpj,
-        '55',
-        serie,
-        numero,
-        tipoEmissao,
-        codigoNumerico,
-      );
-
-      const novaNota = queryRunner.manager.create(NotaFiscalEntity, {
-        tenantId,
-        emitenteId: emitente.id,
-        referenciaExterna: dto.referenciaExterna,
-        modeloDocumento: '55',
-        serie,
-        numero,
-        chaveAcesso,
-        status: StatusNfeEnum.PROCESSANDO,
-        tipoEmissao,
-        payloadOriginal: dto,
-      });
-
-      notaSalva = await queryRunner.manager.save(novaNota);
-      await queryRunner.commitTransaction();
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw new BadRequestException(`Erro ao reservar numeração de nota: ${error.message}`);
-    } finally {
-      await queryRunner.release();
-    }
-
-    // 2. Transmissão para a SEFAZ
-    try {
-      const retornoSefaz = await this.sefazService.transmitirNfe(
-        chaveAcesso,
-        numero,
-        serie,
-        emitente.id,
-        tenantId,
-        dto,
-      );
-
-      notaSalva.xmlGerado = retornoSefaz.xmlGerado;
-      notaSalva.xmlAssinado = retornoSefaz.xmlAssinado;
-      notaSalva.cStat = retornoSefaz.cStat;
-      notaSalva.xMotivo = retornoSefaz.xMotivo;
-
-      if (retornoSefaz.sucesso) {
-        notaSalva.status = StatusNfeEnum.AUTORIZADA;
-        notaSalva.protocoloAutorizacao = retornoSefaz.protocolo;
-        notaSalva.dhAutorizacao = retornoSefaz.dhAutorizacao;
-        notaSalva.xmlProtocolado = retornoSefaz.xmlProtocolado;
-      } else if (retornoSefaz.cStat === '110') {
-        notaSalva.status = StatusNfeEnum.DENEGADA;
-      } else {
-        notaSalva.status = StatusNfeEnum.REJEITADA;
-      }
-
-      await this.notaFiscalRepository.save(notaSalva);
-
-      // 3. Disparo de Webhook (se configurado)
-      if (tenant?.webhookUrl) {
-        const eventoTipo = retornoSefaz.sucesso
-          ? WebhookEventoEnum.NFE_AUTORIZADA
-          : WebhookEventoEnum.NFE_REJEITADA;
-
-        this.webhookService
-          .disparar(
-            tenantId,
-            tenant.webhookUrl,
-            eventoTipo,
-            {
-              id: notaSalva.id,
-              referenciaExterna: notaSalva.referenciaExterna,
-              chaveAcesso: notaSalva.chaveAcesso,
-              numero: notaSalva.numero,
-              serie: notaSalva.serie,
-              status: notaSalva.status,
-              cStat: notaSalva.cStat,
-              xMotivo: notaSalva.xMotivo,
-              protocolo: notaSalva.protocoloAutorizacao,
-              dhAutorizacao: notaSalva.dhAutorizacao,
-            },
-            notaSalva.id,
-          )
-          .catch((err) => this.logger.error(`Erro ao disparar webhook: ${err.message}`));
-      }
-
-      return notaSalva;
-    } catch (error) {
-      notaSalva.status = StatusNfeEnum.REJEITADA;
-      notaSalva.xMotivo = error.message;
-      await this.notaFiscalRepository.save(notaSalva);
-      throw new BadRequestException(`Erro na transmissão para a SEFAZ: ${error.message}`);
-    }
+  async consultar(idOuChave: string, tenantId: string): Promise<NotaFiscalEntity> {
+    return this.emissaoService.consultar(await this.buscarPorIdOuChave(idOuChave, tenantId));
   }
 
   /**
@@ -214,17 +61,16 @@ export class NotaFiscalService {
     const emitente = await this.emitenteService.findByIdAndTenant(dto.emitenteId, tenantId);
     const numero = dto.numero || 1;
     const serie = dto.serie || 1;
-    const codigoUf = emitente.codigoMunicipioIbge.substring(0, 2);
-    const chaveAcesso = this.gerarChaveAcesso(
-      codigoUf,
-      new Date(),
-      emitente.cnpj,
-      '55',
+    const chaveAcesso = montarChaveAcesso({
+      codigoUf: emitente.codigoMunicipioIbge.substring(0, 2),
+      dataEmissao: new Date(),
+      cnpj: emitente.cnpj,
+      modelo: dto.modelo || '55',
       serie,
       numero,
-      '1',
-      '12345678',
-    );
+      tipoEmissao: '1',
+      codigoNumerico: '12345678',
+    });
 
     const xml = this.xmlBuilder.buildNfeXml(chaveAcesso, numero, serie, emitente, dto);
     return this.danfeService.gerarDanfePdf(xml);
@@ -241,7 +87,7 @@ export class NotaFiscalService {
       throw new NotFoundException('XML da nota fiscal não disponível para gerar DANFE');
     }
 
-    return this.danfeService.gerarDanfePdf(xml);
+    return this.danfeService.gerarDanfePdf(xml, nota.status === StatusNfeEnum.CANCELADA);
   }
 
   /**
@@ -312,6 +158,8 @@ export class NotaFiscalService {
 
     // Atualiza status da nota
     nota.status = StatusNfeEnum.CANCELADA;
+    // save(nota) com a lista antiga de eventos faz o TypeORM desvincular o evento recém-gravado e falhar
+    nota.eventos = [...(nota.eventos || []), evento];
     const notaAtualizada = await this.notaFiscalRepository.save(nota);
 
     // Dispara webhook
@@ -446,17 +294,24 @@ export class NotaFiscalService {
     return nota;
   }
 
-  async findByReferencia(referenciaExterna: string, tenantId: string): Promise<NotaFiscalEntity> {
-    const nota = await this.notaFiscalRepository.findOne({
-      where: { referenciaExterna, tenantId },
+  /** Com referência repetida, devolve a nota mais adiantada (autorizada primeiro) e, entre iguais, a mais nova. */
+  async findByReferencia(
+    referenciaExterna: string,
+    tenantId: string,
+    emitenteId?: string,
+  ): Promise<NotaFiscalEntity> {
+    const notas = await this.notaFiscalRepository.find({
+      where: { referenciaExterna, tenantId, ...(emitenteId ? { emitenteId } : {}) },
       relations: ['emitente', 'eventos'],
+      order: { createdAt: 'DESC' },
     });
 
-    if (!nota) {
+    if (!notas.length) {
       throw new NotFoundException('Nota fiscal não encontrada para esta referência');
     }
 
-    return nota;
+    const posicao = (nota: NotaFiscalEntity) => ORDEM_REFERENCIA.indexOf(nota.status);
+    return notas.sort((a, b) => posicao(a) - posicao(b))[0];
   }
 
   private async buscarPorIdOuChave(idOuChave: string, tenantId: string): Promise<NotaFiscalEntity> {

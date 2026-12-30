@@ -1,0 +1,25 @@
+meta {
+  name: Consultar NFe na SEFAZ
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{baseUrl}}/nfe/{{notaFiscalId}}/consultar
+  body: none
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+docs {
+  Atualiza a nota com a situacao dela na SEFAZ. Use em nota ERRO_ENVIO ou PROCESSANDO parada.
+}
+
+tests {
+  test("deve retornar status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

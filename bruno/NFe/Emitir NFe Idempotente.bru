@@ -1,0 +1,64 @@
+meta {
+  name: Emitir NFe Idempotente
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{baseUrl}}/nfe/emitir
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "emitenteId": "{{emitenteId}}",
+    "idempotente": true,
+    "referenciaExterna": "PEDIDO-IDEMPOTENTE-001",
+    "naturezaOperacao": "VENDA DE MERCADORIA",
+    "destinatario": {
+      "cpfCnpj": "12345678909",
+      "nome": "Cliente Teste Bruno",
+      "logradouro": "Avenida Paulista",
+      "numero": "1000",
+      "bairro": "Bela Vista",
+      "codigoMunicipioIbge": "3550308",
+      "municipio": "Sao Paulo",
+      "uf": "SP",
+      "cep": "01310100"
+    },
+    "itens": [
+      {
+        "codigo": "PROD-001",
+        "descricao": "Produto de Teste",
+        "ncm": "84713012",
+        "cfop": "5102",
+        "unidadeComercial": "UN",
+        "quantidadeComercial": 2,
+        "valorUnitario": 25,
+        "icmsCst": "102",
+        "pisCst": "99",
+        "cofinsCst": "99"
+      }
+    ]
+  }
+}
+
+docs {
+  Exige emitente do Simples Nacional. Repetir a chamada devolve ou recupera a mesma nota,
+  sem emitir em dobro. Rejeicao e falha de comunicacao voltam com 201: confira status.
+}
+
+tests {
+  test("deve retornar status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+
+  test("deve retornar a nota da referencia", function () {
+    expect(res.getBody().referenciaExterna).to.equal("PEDIDO-IDEMPOTENTE-001");
+  });
+}

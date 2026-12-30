@@ -5,6 +5,7 @@ import { EventoFiscalEntity } from '../evento-fiscal/entity/evento-fiscal.entity
 import { NotaFiscalService } from './nota-fiscal.service';
 import { NotaFiscalController } from './nota-fiscal.controller';
 import { DanfeService } from './service/danfe.service';
+import { EmissaoService } from './service/emissao.service';
 import { SerieNumeracaoModule } from '../serie-numeracao/serie-numeracao.module';
 import { EmitenteModule } from '../emitente/emitente.module';
 import { SefazModule } from '../sefaz/sefaz.module';
@@ -21,7 +22,7 @@ import { WebhookModule } from '../webhook/webhook.module';
     WebhookModule,
   ],
   controllers: [NotaFiscalController],
-  providers: [NotaFiscalService, DanfeService],
+  providers: [NotaFiscalService, EmissaoService, DanfeService],
   exports: [NotaFiscalService, DanfeService],
 })
 export class NotaFiscalModule {}

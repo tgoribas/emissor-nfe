@@ -1,8 +1,14 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EmitenteEntity } from './entity/emitente.entity';
 import { CreateEmitenteDto } from './dto/create-emitente.dto';
+import { cifrar, decifrar, lerChaveCifra } from '../../common/utils/cifra.util';
+
+export interface Csc {
+  id: string;
+  token: string;
+}
 
 @Injectable()
 export class EmitenteService {
@@ -22,8 +28,8 @@ export class EmitenteService {
       );
     }
 
-    const emitente = this.emitenteRepository.create({ ...dto, tenantId });
-    return this.emitenteRepository.save(emitente);
+    const emitente = this.emitenteRepository.create({ ...this.comCscCifrado(dto), tenantId });
+    return this.salvarSemToken(emitente);
   }
 
   async findAllByTenant(tenantId: string): Promise<EmitenteEntity[]> {
@@ -75,7 +81,40 @@ export class EmitenteService {
       }
     }
 
-    Object.assign(emitente, dto);
-    return this.emitenteRepository.save(emitente);
+    Object.assign(emitente, this.comCscCifrado(dto));
+    return this.salvarSemToken(emitente);
+  }
+
+  /** CSC para o QR Code versão 2 da NFC-e, ou undefined se o emitente não o cadastrou. */
+  async getCsc(id: string): Promise<Csc | undefined> {
+    const emitente = await this.emitenteRepository
+      .createQueryBuilder('emitente')
+      .addSelect('emitente.cscTokenCriptografado')
+      .where('emitente.id = :id', { id })
+      .getOne();
+    if (!emitente?.cscId || !emitente.cscTokenCriptografado) return undefined;
+    return { id: emitente.cscId, token: decifrar(emitente.cscTokenCriptografado, lerChaveCifra()) };
+  }
+
+  /**
+   * Troca cscToken pela coluna cifrada. Os dois campos andam juntos, e null nos dois apaga o CSC.
+   * O PUT não passa pela validação do DTO, por isso o formato é conferido aqui.
+   */
+  private comCscCifrado<T extends { cscId?: string; cscToken?: string }>(dto: T): Partial<EmitenteEntity> {
+    const { cscId, cscToken, cscTokenCriptografado: _, ...resto } = dto as any;
+    if (cscId === undefined && cscToken === undefined) return resto;
+    if (cscId === null && cscToken === null) return { ...resto, cscId: null, cscTokenCriptografado: null };
+    if (!/^\d{1,6}$/.test(cscId ?? '') || !/^[0-9A-Za-z-]{16,36}$/.test(cscToken ?? '')) {
+      throw new BadRequestException(
+        'envie juntos cscId (1 a 6 dígitos) e cscToken (16 a 36 letras, números ou hífens); null nos dois apaga o CSC',
+      );
+    }
+    return { ...resto, cscId, cscTokenCriptografado: cifrar(cscToken, lerChaveCifra()) };
+  }
+
+  private async salvarSemToken(emitente: EmitenteEntity): Promise<EmitenteEntity> {
+    const salvo = await this.emitenteRepository.save(emitente);
+    delete salvo.cscTokenCriptografado;
+    return salvo;
   }
 }

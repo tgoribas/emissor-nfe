@@ -43,7 +43,7 @@ O tenant é derivado da API key no servidor — não existe mais header `x-tenan
 3. **Emitentes** — criar/atualizar emitente e **Emitente Atual** → salvam `{{emitenteId}}` (+ testes de 401)
 4. **Certificados** — upload do PFX (ver abaixo)
 5. **Series Numeracao** — criar série 1 (modelo 55) e sincronizar numeração (continuidade do Bling: último 2337)
-6. **NFe** — emitir NF-e → salva `{{notaFiscalId}}` e `{{chaveAcesso}}`; preview/DANFE/XML, cancelamento e carta de correção (SEFAZ)
+6. **NFe** — emitir NF-e → salva `{{notaFiscalId}}` e `{{chaveAcesso}}`; preview/DANFE/XML, cancelamento e carta de correção (SEFAZ); emissão idempotente, NFC-e, consulta na SEFAZ e busca por referência
 7. **Eventos Fiscais** — registro manual de eventos na trilha fiscal
 8. **SEFAZ** — status do webservice da UF do emitente
 9. **Webhooks** — logs de notificação do tenant

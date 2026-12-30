@@ -16,6 +16,7 @@ Gateway Multi-tenant de Emissão e Gestão de Notas Fiscais Eletrônicas (**NF-e
 - [Fluxo Operacional de Emissão](#-fluxo-operacional-de-emissão)
 - [Referência da API (Endpoints)](#-referência-da-api-endpoints)
 - [Coleção de Testes (Bruno)](#-coleção-de-testes-bruno)
+- [Testar sem a SEFAZ](#-testar-sem-a-sefaz)
 - [Estrutura do Projeto](#-estrutura-do-projeto)
 - [Scripts Disponíveis](#-scripts-disponíveis)
 
@@ -39,7 +40,7 @@ O **Emissor NF-e Gateway** atua como uma camada intermediária simplificada entr
   - Auto-incremento sequencial por emitente, modelo e série.
   - Bloqueio pessimista para evitar duplicidade ou pulo de numeração.
   - Endpoint de sincronização manual com a última numeração emitida na SEFAZ.
-- **Emissão e Transmissão de NF-e (Modelo 55)**:
+- **Emissão e Transmissão de NF-e (Modelo 55) e NFC-e (Modelo 65)**:
   - Montagem e validação do XML de NF-e (layout 4.00).
   - Assinatura digital do lote/XML usando o certificado A1.
   - Comunicação síncrona/assíncrona com os webservices da SEFAZ.
@@ -163,6 +164,7 @@ Em ambos os casos, a API estará acessível em: `http://localhost:3000/api/v1`
 | `ENCRYPTION_KEY` | Chave de criptografia simétrica para certificados A1 (mínimo 32 caracteres) | `supersecretkey32charactersminimum!` |
 | `SEFAZ_FORCE_HOMOLOGACAO` | Se `true`, força chamadas ao ambiente de homologação (2) | `true` |
 | `SEFAZ_DEFAULT_AMBIENTE` | Ambiente padrão da SEFAZ (`1` = Produção, `2` = Homologação) | `2` |
+| `SEFAZ_URL_TESTE` | Envia tudo a um servidor falso em vez da SEFAZ. A API não sobe se definida com `NODE_ENV=production` | `https://127.0.0.1:8443` |
 
 ---
 
@@ -219,6 +221,8 @@ Prefixo global: `/api/v1`
 
 Envie `municipio` (nome da cidade) no cadastro do emitente: ele sai no endereço da nota. Sem ele, a nota leva a sigla da UF no lugar.
 
+`cscId` e `cscToken` (NFC-e) são opcionais. Sem eles, o QR Code sai na versão 3, que não usa CSC; com os dois, sai na versão 2. O token é cifrado e nunca volta nas respostas. Para voltar à versão 3, envie `null` nos dois.
+
 ### 🔐 Certificados Digitais
 
 | Método | Rota | Autenticação | Descrição |
@@ -233,8 +237,11 @@ Envie `municipio` (nome da cidade) no cadastro do emitente: ele sai no endereço
 | `POST` | `/api/v1/series-numeracao` | `x-api-key` | Cria configuração de série fiscal |
 | `GET` | `/api/v1/series-numeracao/:emitenteId` | `x-api-key` | Lista séries cadastradas para o emitente |
 | `POST` | `/api/v1/series-numeracao/:emitenteId/sincronizar-numero` | `x-api-key` | Sincroniza/atualiza o último número da série |
+| `POST` | `/api/v1/series-numeracao/:emitenteId/inutilizar` | `x-api-key` | Inutiliza uma faixa na SEFAZ: `serie`, `modelo`, `numeroInicial`, `numeroFinal`, `justificativa` |
 
-### 📄 Notas Fiscais (NF-e)
+A inutilização não fica gravada no emissor: guarde o campo `xml` da resposta.
+
+### 📄 Notas Fiscais (NF-e e NFC-e)
 
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
@@ -244,9 +251,28 @@ Envie `municipio` (nome da cidade) no cadastro do emitente: ele sai no endereço
 | `GET` | `/api/v1/nfe/:id/xml` | `x-api-key` | Download do XML assinado/processado |
 | `POST` | `/api/v1/nfe/:id/cancelar` | `x-api-key` | Envia evento de cancelamento da NF-e para a SEFAZ |
 | `POST` | `/api/v1/nfe/:id/carta-correcao` | `x-api-key` | Envia Carta de Correção Eletrônica (CC-e) |
+| `POST` | `/api/v1/nfe/:id/consultar` | `x-api-key` | Atualiza a nota com a situação dela na SEFAZ |
 | `GET` | `/api/v1/nfe/:id` | `x-api-key` | Busca NF-e por ID |
+| `GET` | `/api/v1/nfe/referencia/:referencia` | `x-api-key` | Busca pela `referenciaExterna` (`?emitenteId=` opcional) |
 | `GET` | `/api/v1/nfe/chave/:chaveAcesso` | `x-api-key` | Busca NF-e pela Chave de Acesso (44 dígitos) |
 | `GET` | `/api/v1/nfe` | `x-api-key` | Lista todas as notas fiscais do tenant |
+
+### Emissão idempotente
+
+Envie `idempotente: true` e uma `referenciaExterna` única por documento. A mesma referência, no mesmo emitente, nunca gera duas notas. A resposta é sempre 201 com a nota; o resultado está em `status`:
+
+| `status` | O que fazer |
+|---|---|
+| `AUTORIZADA`, `CANCELADA`, `DENEGADA` | Resultado final. Repetir a chamada devolve a mesma nota |
+| `REJEITADA` | Corrija pelo `cStat` e `xMotivo` e chame de novo com a mesma referência: mesmo número e série |
+| `ERRO_ENVIO` | Não se sabe se a SEFAZ autorizou. Chame de novo: o emissor consulta antes e só retransmite se a nota não constar lá |
+| `PROCESSANDO` | Outra chamada está enviando. Tente de novo em instantes; depois de 2 minutos, é tratada como `ERRO_ENVIO` |
+
+Dados inválidos respondem 400. Sem `idempotente`, cada chamada cria uma nota e a falha de comunicação responde 400; a nota fica como `ERRO_ENVIO` e `POST /nfe/:id/consultar` mostra o que houve.
+
+### NFC-e (modelo 65)
+
+Envie `modelo: "65"` em `POST /nfe/emitir`. A série é própria (`tipoDocumento: "65"` em `/series-numeracao`), `destinatario` é opcional e pode ter só `cpfCnpj`, e `valorTroco` informa o troco. `GET /nfe/:id/danfe` devolve o cupom de 80 mm. Contingência offline não é suportada.
 
 ### IBS/CBS (Reforma Tributária)
 
@@ -282,7 +308,7 @@ Os valores de ICMS vêm do sistema de origem; dados incompletos respondem 400. C
 
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
-| `GET` | `/api/v1/sefaz/status/:emitenteId` | `x-api-key` | Consulta o status operacional do webservice da UF do emitente |
+| `GET` | `/api/v1/sefaz/status/:emitenteId` | `x-api-key` | Consulta o status operacional do webservice da UF do emitente (`?modelo=65` para NFC-e) |
 
 ### 🪝 Webhooks
 
@@ -310,6 +336,25 @@ npx @usebruno/cli run --env Local
 Para mais detalhes sobre conversão de certificados para Base64 e variáveis, consulte o [README do Bruno](bruno/README.md).
 
 ---
+
+
+## 🧷 Testar sem a SEFAZ
+
+`scripts/servidor-falso-sefaz.js` responde no lugar da SEFAZ. Um texto na nota escolhe o resultado, como `[teste:rejeitar]` ou `[teste:queda]`; a lista está no início do arquivo.
+
+```bash
+# 1. SEFAZ falsa
+node scripts/servidor-falso-sefaz.js 8443
+
+# 2. Emissor apontado para ela, com um banco descartável
+NODE_ENV=development SEFAZ_URL_TESTE=https://127.0.0.1:8443 SEFAZ_FORCE_HOMOLOGACAO=true \
+  DB_MIGRATIONS_RUN=true DB_SYNCHRONIZE=false THROTTLE_LIMIT=100000 npm run start:dev
+
+# 3. Todos os cenários (cria tenant, emitente e certificado próprios)
+ADMIN_API_KEY=... node scripts/testar-nfe.js http://127.0.0.1:3000/api/v1 https://127.0.0.1:8443
+```
+
+Para usar o seu próprio emitente, gere um certificado com `node scripts/gerar-certificado-teste.js teste.pfx teste123 <cnpj>`.
 
 ## 📂 Estrutura do Projeto
 

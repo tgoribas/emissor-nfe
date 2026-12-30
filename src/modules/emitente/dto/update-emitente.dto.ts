@@ -3,6 +3,7 @@ import {
   IsOptional,
   IsString,
   Length,
+  Matches,
 } from 'class-validator';
 import { RegimeTributarioEnum } from '../enum/regime-tributario.enum';
 import { AmbienteSefazEnum } from '../enum/ambiente-sefaz.enum';
@@ -63,4 +64,13 @@ export class UpdateEmitenteDto {
   @IsString()
   @IsOptional()
   cep?: string;
+
+  // CSC da NFC-e, para o QR Code versão 2. Sem os dois campos, vale a versão 3, que não usa CSC
+  @Matches(/^\d{1,6}$/, { message: 'cscId deve ter de 1 a 6 dígitos' })
+  @IsOptional()
+  cscId?: string;
+
+  @Matches(/^[0-9A-Za-z-]{16,36}$/, { message: 'cscToken deve ter de 16 a 36 letras, números ou hífens' })
+  @IsOptional()
+  cscToken?: string;
 }

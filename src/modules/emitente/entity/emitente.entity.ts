@@ -81,6 +81,14 @@ export class EmitenteEntity {
   @Column({ type: 'varchar', length: 8, nullable: true })
   cep: string;
 
+  /** CSC da NFC-e: só usado no QR Code versão 2. Sem ele, a NFC-e sai com a versão 3. */
+  @Column({ type: 'varchar', length: 6, nullable: true, name: 'csc_id' })
+  cscId: string;
+
+  /** Cifrado e fora das consultas comuns; nunca vai para as respostas da API. */
+  @Column({ type: 'text', nullable: true, name: 'csc_token_criptografado', select: false })
+  cscTokenCriptografado: string;
+
   @OneToOne(() => CertificadoEntity, (cert) => cert.emitente)
   certificado: CertificadoEntity;
 

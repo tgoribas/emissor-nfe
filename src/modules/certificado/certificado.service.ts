@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CertificadoEntity } from './entity/certificado.entity';
 import { UploadCertificadoDto } from './dto/upload-certificado.dto';
-import * as crypto from 'crypto';
+import { cifrar, decifrar, lerChaveCifra } from '../../common/utils/cifra.util';
 
 @Injectable()
 export class CertificadoService {
@@ -13,52 +13,15 @@ export class CertificadoService {
     @InjectRepository(CertificadoEntity)
     private readonly certificadoRepository: Repository<CertificadoEntity>,
   ) {
-    const encryptionKey = process.env.ENCRYPTION_KEY;
-    if (!encryptionKey || encryptionKey.length < 32) {
-      throw new Error(
-        'ENCRYPTION_KEY ausente ou com menos de 32 caracteres. ' +
-          'Defina uma chave forte no ambiente — a aplicação não sobe sem ela.',
-      );
-    }
-    this.secretKey = crypto.createHash('sha256').update(encryptionKey).digest();
+    this.secretKey = lerChaveCifra();
   }
 
-  // Formato: iv:authTag:ciphertext (hex)
   private encrypt(text: string): string {
-    const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', this.secretKey, iv);
-    let encrypted = cipher.update(text, 'utf8', 'hex');
-    encrypted += cipher.final('hex');
-    const authTag = cipher.getAuthTag();
-    return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted}`;
+    return cifrar(text, this.secretKey);
   }
 
   private decrypt(hash: string): string {
-    const parts = hash.split(':');
-
-    // Formato legado (aes-256-cbc, sem autenticação): iv:ciphertext
-    if (parts.length === 2) {
-      const [ivHex, encryptedText] = parts;
-      const decipher = crypto.createDecipheriv(
-        'aes-256-cbc',
-        this.secretKey,
-        Buffer.from(ivHex, 'hex'),
-      );
-      let decrypted = decipher.update(encryptedText, 'hex', 'utf8');
-      decrypted += decipher.final('utf8');
-      return decrypted;
-    }
-
-    const [ivHex, authTagHex, encryptedText] = parts;
-    const decipher = crypto.createDecipheriv(
-      'aes-256-gcm',
-      this.secretKey,
-      Buffer.from(ivHex, 'hex'),
-    );
-    decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
-    let decrypted = decipher.update(encryptedText, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
-    return decrypted;
+    return decifrar(hash, this.secretKey);
   }
 
   // Registros anteriores à criptografia do PFX guardam o base64 puro,

@@ -1,0 +1,25 @@
+meta {
+  name: Consultar NFSe
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/nfse/{{nfseId}}/consultar
+  body: none
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+docs {
+  Atualiza a situação pela SEFIN Nacional. Resolve notas em ERRO_ENVIO e nunca transmite uma DPS.
+}
+
+tests {
+  test("deve retornar status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

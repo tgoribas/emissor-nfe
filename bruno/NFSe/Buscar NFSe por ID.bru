@@ -1,0 +1,25 @@
+meta {
+  name: Buscar NFSe por ID
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/nfse/{{nfseId}}
+  body: none
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+docs {
+  Dados gravados no emissor, sem consultar a SEFIN Nacional.
+}
+
+tests {
+  test("deve retornar status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

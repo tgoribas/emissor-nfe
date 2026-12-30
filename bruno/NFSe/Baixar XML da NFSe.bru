@@ -1,0 +1,25 @@
+meta {
+  name: Baixar XML da NFSe
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/nfse/{{nfseId}}/xml
+  body: none
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+docs {
+  XML da NFS-e autorizada. Use ?tipo=cancelamento para o evento.
+}
+
+tests {
+  test("deve retornar status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

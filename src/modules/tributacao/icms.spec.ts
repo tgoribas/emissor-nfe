@@ -92,7 +92,36 @@ describe('errosIcms', () => {
   ])('recusa %j', (item, motivo) => {
     expect(errosIcms(item as any, '3').join(' | ')).toContain(motivo);
   });
-  it('não valida o CST no Simples Nacional', () => {
+  it('aceita o CSOSN 500 sem valores', () => {
     expect(errosIcms({ icmsCst: '500' } as any, '1')).toEqual([]);
+  });
+});
+
+describe('Simples Nacional (CSOSN)', () => {
+  it.each([
+    ['102', '<ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS>'],
+    ['103', '<ICMS><ICMSSN102><orig>0</orig><CSOSN>103</CSOSN></ICMSSN102></ICMS>'],
+    ['300', '<ICMS><ICMSSN102><orig>0</orig><CSOSN>300</CSOSN></ICMSSN102></ICMS>'],
+    ['400', '<ICMS><ICMSSN102><orig>0</orig><CSOSN>400</CSOSN></ICMSSN102></ICMS>'],
+    ['500', '<ICMS><ICMSSN500><orig>0</orig><CSOSN>500</CSOSN></ICMSSN500></ICMS>'],
+    ['900', '<ICMS><ICMSSN900><orig>0</orig><CSOSN>900</CSOSN></ICMSSN900></ICMS>'],
+  ])('%s sai no grupo do schema', (icmsCst, esperado) => {
+    expect(xml({ icmsCst }, '1')).toBe(esperado);
+    expect(errosIcms({ icmsCst } as any, '1')).toEqual([]);
+  });
+  it('101 leva o crédito do adquirente', () => {
+    const item = { icmsCst: '101', icmsPercentualCreditoSn: 1.25, icmsValorCreditoSn: 1.25 };
+    expect(errosIcms(item as any, '1')).toEqual([]);
+    expect(xml(item, '1')).toBe(
+      '<ICMS><ICMSSN101><orig>0</orig><CSOSN>101</CSOSN><pCredSN>1.2500</pCredSN><vCredICMSSN>1.25</vCredICMSSN></ICMSSN101></ICMS>',
+    );
+    expect(errosIcms({ icmsCst: '101' } as any, '1')[0]).toContain('icmsPercentualCreditoSn');
+  });
+  it.each(['201', '202', '203', '00', '60'])('recusa %s com os valores aceitos', (icmsCst) => {
+    expect(errosIcms({ icmsCst } as any, '1')[0]).toContain('use 101, 102, 103, 300, 400, 500, 900');
+  });
+  it('recusa o crédito fora do 101', () => {
+    expect(errosIcms({ icmsCst: '102', icmsValorCreditoSn: 1 } as any, '1')[0]).toContain('só são aceitos');
+    expect(errosIcms({ icmsCst: '00', icmsValorCreditoSn: 1 } as any, '3')[0]).toContain('só são aceitos');
   });
 });

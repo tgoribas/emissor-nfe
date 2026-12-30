@@ -1,0 +1,25 @@
+meta {
+  name: Buscar NFe por Referencia
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/nfe/referencia/PEDIDO-IDEMPOTENTE-001
+  body: none
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+docs {
+  Com mais de um emitente no tenant, acrescente ?emitenteId=
+}
+
+tests {
+  test("deve retornar status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

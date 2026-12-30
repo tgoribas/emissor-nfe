@@ -1,0 +1,53 @@
+meta {
+  name: Emitir NFCe
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{baseUrl}}/nfe/emitir
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "emitenteId": "{{emitenteId}}",
+    "modelo": "65",
+    "idempotente": true,
+    "referenciaExterna": "CUPOM-001",
+    "naturezaOperacao": "VENDA DE MERCADORIA",
+    "destinatario": { "cpfCnpj": "12345678909" },
+    "itens": [
+      {
+        "codigo": "PROD-001",
+        "descricao": "Produto de Teste",
+        "ncm": "84713012",
+        "cfop": "5102",
+        "unidadeComercial": "UN",
+        "quantidadeComercial": 2,
+        "valorUnitario": 25,
+        "icmsCst": "102",
+        "pisCst": "99",
+        "cofinsCst": "99"
+      }
+    ],
+    "pagamentos": [{ "formaPagamento": "01", "valorPagamento": 60 }],
+    "valorTroco": 10
+  }
+}
+
+docs {
+  Exige emitente do Simples Nacional e a serie 1 criada com tipoDocumento "65".
+  destinatario e opcional. GET /nfe/:id/danfe devolve o cupom de 80 mm.
+}
+
+tests {
+  test("deve retornar status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

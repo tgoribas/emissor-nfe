@@ -1,4 +1,4 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { SefazService } from './sefaz.service';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
@@ -12,7 +12,8 @@ export class SefazController {
   async consultarStatus(
     @Param('emitenteId') emitenteId: string,
     @TenantId() tenantId: string,
+    @Query('modelo') modelo?: string,
   ) {
-    return this.sefazService.consultarStatusServico(emitenteId, tenantId);
+    return this.sefazService.consultarStatusServico(emitenteId, tenantId, modelo === '65' ? '65' : '55');
   }
 }

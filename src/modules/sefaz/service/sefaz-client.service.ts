@@ -3,7 +3,10 @@ import * as https from 'https';
 import axios from 'axios';
 import { XMLParser } from 'fast-xml-parser';
 import { SefazServicoEnum } from '../enum/sefaz-servico.enum';
-import { getSefazEndpoint } from '../constants/sefaz-endpoints.constant';
+import { getSefazEndpoint, lerUrlTeste } from '../constants/sefaz-endpoints.constant';
+
+/** Precisa caber no prazo em que uma nota PROCESSANDO ainda é considerada em envio (EmissaoService). */
+const TEMPO_MAXIMO_MS = 40000;
 
 @Injectable()
 export class SefazClientService {
@@ -13,6 +16,12 @@ export class SefazClientService {
     attributeNamePrefix: '@_',
     removeNSPrefix: true,
   });
+
+  constructor() {
+    // Lança em produção: a aplicação não sobe apontando para um servidor de teste
+    const urlTeste = lerUrlTeste();
+    if (urlTeste) this.logger.warn(`SEFAZ_URL_TESTE ativa: nada é enviado à SEFAZ, tudo vai para ${urlTeste}`);
+  }
 
   /**
    * Envia uma requisição SOAP 1.2 com mTLS para o WebService da SEFAZ
@@ -26,8 +35,9 @@ export class SefazClientService {
     passphrase?: string,
     certPem?: string,
     keyPem?: string,
+    modelo = '55',
   ): Promise<any> {
-    const url = getSefazEndpoint(ambiente, uf, servico);
+    const url = getSefazEndpoint(ambiente, uf, servico, modelo);
     if (!url) {
       throw new BadRequestException(
         `Endpoint do serviço ${servico} não encontrado para a UF ${uf} no ambiente ${ambiente}`,
@@ -67,6 +77,8 @@ export class SefazClientService {
           'Content-Type': `application/soap+xml; charset=utf-8; action="http://www.portalfiscal.inf.br/nfe/wsdl/${servico}"`,
         },
         timeout: 30000,
+        // O timeout acima é de inatividade; este limita a chamada inteira
+        signal: AbortSignal.timeout(TEMPO_MAXIMO_MS),
       });
 
       const parsedData = this.parser.parse(response.data);

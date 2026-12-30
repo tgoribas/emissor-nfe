@@ -15,6 +15,7 @@ import { EventoFiscalModule } from './modules/evento-fiscal/evento-fiscal.module
 import { WebhookModule } from './modules/webhook/webhook.module';
 import { SefazModule } from './modules/sefaz/sefaz.module';
 import { LgpdModule } from './modules/lgpd/lgpd.module';
+import { NfseModule } from './modules/nfse/nfse.module';
 import { AuditoriaModule } from './modules/auditoria/auditoria.module';
 import { AuditoriaMiddleware } from './modules/auditoria/auditoria.middleware';
 
@@ -41,6 +42,7 @@ import { AuditoriaMiddleware } from './modules/auditoria/auditoria.middleware';
     WebhookModule,
     SefazModule,
     LgpdModule,
+    NfseModule,
     AuditoriaModule,
   ],
   controllers: [AppController],

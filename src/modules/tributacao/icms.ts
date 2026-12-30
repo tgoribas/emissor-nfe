@@ -4,6 +4,16 @@ const CST_COM_ICMS_PROPRIO = ['00', '10', '20', '70', '90'];
 const CST_COM_ST = ['10', '30', '70', '90'];
 const CST_ISENTO = ['40', '41', '50'];
 const CST_SUPORTADOS = [...CST_COM_ICMS_PROPRIO, '30', '60', ...CST_ISENTO];
+/** CSOSN aceitos e o grupo de cada um: no schema, 103, 300 e 400 saem dentro de ICMSSN102. */
+const GRUPO_CSOSN: Record<string, string> = {
+  '101': 'ICMSSN101',
+  '102': 'ICMSSN102',
+  '103': 'ICMSSN102',
+  '300': 'ICMSSN102',
+  '400': 'ICMSSN102',
+  '500': 'ICMSSN500',
+  '900': 'ICMSSN900',
+};
 
 export interface TotaisIcms {
   vBC: number;
@@ -17,6 +27,7 @@ export interface TotaisIcms {
 
 const isSimples = (regime?: string) => regime === '1' || regime === '2';
 const cstDe = (item: ItemNfeDto) => item.icmsCst || '00';
+const csosnDe = (item: ItemNfeDto) => item.icmsCst || '102';
 const informado = (valor?: number) => valor !== undefined && valor !== null;
 const v = (tag: string, valor?: number) => `<${tag}>${Number(valor || 0).toFixed(2)}</${tag}>`;
 const p = (tag: string, valor?: number) => `<${tag}>${Number(valor || 0).toFixed(4)}</${tag}>`;
@@ -76,8 +87,11 @@ const temSt = (item: ItemNfeDto, cst: string) =>
 export function buildIcmsItemXml(item: ItemNfeDto, regime?: string): string {
   const orig = `<orig>${item.origem || '0'}</orig>`;
   if (isSimples(regime)) {
-    const csosn = item.icmsCst || '102';
-    return `<ICMS><ICMSSN${csosn}>${orig}<CSOSN>${csosn}</CSOSN></ICMSSN${csosn}></ICMS>`;
+    const csosn = csosnDe(item);
+    const grupo = GRUPO_CSOSN[csosn];
+    const credito =
+      csosn === '101' ? p('pCredSN', item.icmsPercentualCreditoSn) + v('vCredICMSSN', item.icmsValorCreditoSn) : '';
+    return `<ICMS><${grupo}>${orig}<CSOSN>${csosn}</CSOSN>${credito}</${grupo}></ICMS>`;
   }
   const cst = cstDe(item);
   const grupo = `ICMS${CST_ISENTO.includes(cst) ? '40' : cst}`;
@@ -109,10 +123,27 @@ export function totalizarIcms(itens: ItemNfeDto[], regime?: string): TotaisIcms 
   return t;
 }
 
+const temCreditoSn = (item: ItemNfeDto) =>
+  informado(item.icmsPercentualCreditoSn) || informado(item.icmsValorCreditoSn);
+const CREDITO_SO_NO_101 =
+  'icmsPercentualCreditoSn e icmsValorCreditoSn só são aceitos no Simples Nacional, com icmsCst 101';
+
+function errosCsosn(item: ItemNfeDto): string[] {
+  const csosn = csosnDe(item);
+  if (!GRUPO_CSOSN[csosn]) {
+    return [`icmsCst ${csosn} não é suportado no Simples Nacional; use ${Object.keys(GRUPO_CSOSN).join(', ')}`];
+  }
+  if (csosn !== '101') return temCreditoSn(item) ? [CREDITO_SO_NO_101] : [];
+  return informado(item.icmsPercentualCreditoSn) && informado(item.icmsValorCreditoSn)
+    ? []
+    : ['icmsCst 101: envie icmsPercentualCreditoSn e icmsValorCreditoSn'];
+}
+
 /** Problemas de ICMS do item que a SEFAZ recusaria. */
 export function errosIcms(item: ItemNfeDto, regime?: string): string[] {
-  if (isSimples(regime)) return [];
+  if (isSimples(regime)) return errosCsosn(item);
   const cst = cstDe(item);
+  if (temCreditoSn(item)) return [CREDITO_SO_NO_101];
   if (!CST_SUPORTADOS.includes(cst)) {
     return [`icmsCst ${cst} não é suportado; use ${[...CST_SUPORTADOS].sort().join(', ')}`];
   }

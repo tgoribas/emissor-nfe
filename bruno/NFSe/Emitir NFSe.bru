@@ -1,0 +1,88 @@
+meta {
+  name: Emitir NFSe
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/nfse/emitir
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "emitenteId": "{{emitenteId}}",
+    "referenciaExterna": "NFSE-BRUNO-001",
+    "serie": 1,
+    "numero": 1,
+    "dataCompetencia": "{{dataCompetenciaNfse}}",
+    "municipioPrestacaoIbge": "3550308",
+    "prestador": {
+      "optanteSimples": "NAO",
+      "regimeEspecial": "0"
+    },
+    "tomador": {
+      "cpfCnpj": "12345678000195",
+      "nome": "Cliente Exemplo Ltda",
+      "endereco": {
+        "cep": "01310100",
+        "codigoMunicipioIbge": "3550308",
+        "logradouro": "Avenida Paulista",
+        "numero": "1000",
+        "bairro": "Bela Vista"
+      },
+      "email": "financeiro@exemplo.com.br"
+    },
+    "servico": {
+      "codigoTributacaoNacional": "010701",
+      "codigoNbs": "115021000",
+      "descricao": "Suporte técnico em informática"
+    },
+    "valores": {
+      "servico": 1500.5,
+      "issRetido": false,
+      "retencoes": {
+        "pis": 9.75,
+        "cofins": 45.02,
+        "csll": 15.01,
+        "irrf": 22.51
+      },
+      "tributosPorEsfera": {
+        "federal": 13.45,
+        "estadual": 0,
+        "municipal": 5
+      }
+    },
+    "ibsCbs": {
+      "cst": "000",
+      "classificacaoTributaria": "000001",
+      "indicadorOperacao": "100301"
+    }
+  }
+}
+
+script:pre-request {
+  // Hoje, no horário de Brasília
+  bru.setVar("dataCompetenciaNfse", new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10));
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("nfseId", res.getBody().id);
+  }
+}
+
+docs {
+  Emite a NFS-e pelo padrão nacional. Rejeição e falha de comunicação também devolvem 201: veja status e mensagens.
+}
+
+tests {
+  test("deve retornar status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

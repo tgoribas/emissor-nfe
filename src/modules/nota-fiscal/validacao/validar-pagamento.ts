@@ -1,5 +1,6 @@
 import { cnpjValido } from '../../../common/utils/cnpj.util';
-import { PagamentoItemDto } from '../dto/emitir-nfe.dto';
+import { EmitirNfeDto, PagamentoItemDto } from '../dto/emitir-nfe.dto';
+import { valorNota } from './totais';
 
 const CARTAO = ['03', '04'];
 /** Cartão de crédito, de débito e PIX dinâmico: a SEFAZ exige o grupo card (rejeição 391). */
@@ -37,4 +38,15 @@ export function errosPagamento(pagamento: PagamentoItemDto): string[] {
     erros.push('bandeira só é aceita com formaPagamento 03 ou 04');
   }
   return erros;
+}
+
+/** O troco é a soma dos pagamentos menos o total da nota (rejeição 869). */
+export function errosTroco(dto: EmitirNfeDto, regimeTributario?: string): string[] {
+  if (dto.valorTroco === undefined) return [];
+  if (!dto.pagamentos?.length) return ['valorTroco exige pagamentos'];
+  const pago = dto.pagamentos.reduce((soma, p) => soma + Number(p.valorPagamento), 0);
+  const esperado = pago - valorNota(dto, regimeTributario);
+  return Math.abs(esperado - dto.valorTroco) < 0.005
+    ? []
+    : [`valorTroco (${dto.valorTroco}) difere do esperado (${esperado.toFixed(2)}): pagamentos menos o total da nota`];
 }
