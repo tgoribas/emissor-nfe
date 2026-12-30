@@ -1,4 +1,4 @@
-import { calcularDvChave, lerChaveAcesso } from './chave-acesso.util';
+import { calcularDvChave, lerChaveAcesso, montarChaveAcesso } from './chave-acesso.util';
 
 const comDv = (chave43: string) => `${chave43}${calcularDvChave(chave43)}`;
 
@@ -23,5 +23,20 @@ describe('lerChaveAcesso', () => {
     [comDv('3526121122233300018157001000000001112345678'), 'modelo 57'],
   ])('recusa %s', (chave, motivo) => {
     expect(() => lerChaveAcesso(chave)).toThrow(motivo);
+  });
+});
+
+describe('montarChaveAcesso', () => {
+  const dados = {
+    codigoUf: '35', cnpj: '11.222.333/0001-81', modelo: '65', serie: 1, numero: 7, tipoEmissao: '1', codigoNumerico: '12345678',
+  };
+  it('monta uma chave que o leitor aceita', () => {
+    const chave = montarChaveAcesso({ ...dados, dataEmissao: new Date('2026-12-15T12:00:00Z') });
+    expect(chave).toMatch(/^35261211222333000181650010000000071123456\d{3}$/);
+    expect(lerChaveAcesso(chave).modelo).toBe('65');
+  });
+  it('usa o mês de Brasília, como o dhEmi, e não o de Greenwich', () => {
+    const chave = montarChaveAcesso({ ...dados, dataEmissao: new Date('2027-01-01T01:00:00Z') });
+    expect(chave.slice(2, 6)).toBe('2612');
   });
 });

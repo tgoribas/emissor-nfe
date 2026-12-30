@@ -1,18 +1,24 @@
 import { Injectable } from '@nestjs/common';
-import { EmitirNfeDto, IntermediadorDto, ItemNfeDto, LocalDto, PagamentoItemDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
+import { DestinatarioDto, EmitirNfeDto, IntermediadorDto, ItemNfeDto, LocalDto, PagamentoItemDto } from '../../nota-fiscal/dto/emitir-nfe.dto';
 import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { AmbienteSefazEnum } from '../../emitente/enum/ambiente-sefaz.enum';
 import { formatarDataFiscal, parseDataFiscal } from '../../../common/utils/data-fiscal.util';
 import { ratear } from '../../../common/utils/ratear.util';
 import { escaparXml } from '../../../common/utils/texto-fiscal.util';
-import { lerOperacao, Operacao } from '../../nota-fiscal/validacao/operacao';
+import type { Csc } from '../../emitente/emitente.service';
+import { ehNfce, lerOperacao, Operacao } from '../../nota-fiscal/validacao/operacao';
+import { valorNota, valorProduto } from '../../nota-fiscal/validacao/totais';
 import { validarNota } from '../../nota-fiscal/validacao/validar-nota';
 import { exigeGrupoCard } from '../../nota-fiscal/validacao/validar-pagamento';
 import { buildDifalItemXml, temDifal } from '../../tributacao/difal';
 import { IbsCbsService } from '../../tributacao/ibs-cbs.service';
-import { arredondar, IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
+import { IbsCbsItem } from '../../tributacao/ibs-cbs.calculator';
 import { buildIbsCbsItemXml, buildIbsCbsTotalXml } from '../../tributacao/ibs-cbs.xml';
 import { buildIcmsItemXml, totalizarIcms } from '../../tributacao/icms';
+import { buildInfNfeSuplXml } from './nfce-supl.xml';
+
+const DEST_HOMOLOGACAO = 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL';
+const PRODUTO_HOMOLOGACAO = 'NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL';
 
 @Injectable()
 export class SefazXmlBuilderService {
@@ -27,7 +33,8 @@ export class SefazXmlBuilderService {
   }
 
   /**
-   * Constrói o XML da NF-e no padrão SEFAZ Layout 4.00
+   * Constrói o XML da NF-e ou da NFC-e no padrão SEFAZ Layout 4.00.
+   * O csc só é usado na NFC-e: com ele, o QR Code sai na versão 2.
    */
   buildNfeXml(
     chaveAcesso: string,
@@ -35,6 +42,7 @@ export class SefazXmlBuilderService {
     serie: number,
     emitente: EmitenteEntity,
     dto: EmitirNfeDto,
+    csc?: Csc,
   ): string {
     const isForcedHomologacao = process.env.SEFAZ_FORCE_HOMOLOGACAO === 'true';
     const tpAmb = isForcedHomologacao
@@ -59,11 +67,8 @@ export class SefazXmlBuilderService {
     const operacao = lerOperacao(dto, emitente);
     const { tpNF, finNFe, indPres, indFinal, idDest, indIEDest } = operacao;
 
-    // Regra Nome Destinatário em Homologação
-    const xNomeDest =
-      tpAmb === AmbienteSefazEnum.HOMOLOGACAO
-        ? 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL'
-        : dto.destinatario.nome;
+    const nfce = ehNfce(dto);
+    const homologacao = tpAmb === AmbienteSefazEnum.HOMOLOGACAO;
 
     // Acumuladores de totais
     let totVProd = 0;
@@ -74,14 +79,7 @@ export class SefazXmlBuilderService {
     let totVFCPUFDest = 0;
     let totVICMSUFDest = 0;
 
-    const vProdItens = dto.itens.map((item) =>
-      arredondar(
-        item.valorTotalBruto !== undefined
-          ? Number(item.valorTotalBruto)
-          : Number(item.quantidadeComercial) * Number(item.valorUnitario),
-        2,
-      ),
-    );
+    const vProdItens = dto.itens.map(valorProduto);
 
     // A SEFAZ exige que estes totais sejam a soma dos itens (rejeições 535, 536, 537 e 604)
     const vFrete = Number(dto.valorFrete || 0);
@@ -125,6 +123,9 @@ export class SefazXmlBuilderService {
           ? `<cBenef>${escaparXml(item.codigoBeneficioFiscal)}</cBenef>`
           : '';
 
+        // Rejeição 373: em homologação, a NFC-e se identifica na descrição do primeiro item
+        const xProd = nfce && homologacao && index === 0 ? PRODUTO_HOMOLOGACAO : item.descricao;
+
         const pedidoTag =
           item.pedidoCompra || item.numeroItemPedidoCompra
             ? `${item.pedidoCompra ? `<xPed>${escaparXml(item.pedidoCompra)}</xPed>` : ''}${item.numeroItemPedidoCompra ? `<nItemPed>${escaparXml(item.numeroItemPedidoCompra)}</nItemPed>` : ''}`
@@ -135,7 +136,7 @@ export class SefazXmlBuilderService {
         <prod>
           <cProd>${escaparXml(item.codigo)}</cProd>
           <cEAN>${cEAN}</cEAN>
-          <xProd>${escaparXml(item.descricao)}</xProd>
+          <xProd>${escaparXml(xProd)}</xProd>
           <NCM>${ncmLimpo}</NCM>
           ${item.cest ? `<CEST>${item.cest}</CEST>` : ''}
           ${cBenefTag}
@@ -159,31 +160,9 @@ export class SefazXmlBuilderService {
       })
       .join('');
 
-    // Destinatário
-    const destCpfCnpj = dto.destinatario.cpfCnpj.replace(/\D/g, '');
-    const tagCpfCnpjDest =
-      destCpfCnpj.length === 11
-        ? `<CPF>${destCpfCnpj}</CPF>`
-        : `<CNPJ>${destCpfCnpj}</CNPJ>`;
-
-    let ieDestTag = `<indIEDest>${indIEDest}</indIEDest>`;
-    if (indIEDest === '1' && dto.destinatario.inscricaoEstadual) {
-      ieDestTag += `<IE>${dto.destinatario.inscricaoEstadual.replace(/\D/g, '')}</IE>`;
-    }
-
-    const emailDestTag = dto.destinatario.email
-      ? `<email>${escaparXml(dto.destinatario.email)}</email>`
-      : '';
-
-    const foneDestTag = dto.destinatario.telefone
-      ? `<fone>${dto.destinatario.telefone.replace(/\D/g, '')}</fone>`
-      : '';
-
     // Totais
     const icms = totalizarIcms(dto.itens, emitente.regimeTributario);
-    const vNFCalculado =
-      totVProd + vFrete + vSeg + totVIPI + totVIPIDevol + vOutro + icms.vST + icms.vFCPST - vDesc;
-    const vNF = dto.valorTotalNfe !== undefined ? Number(dto.valorTotalNfe) : vNFCalculado;
+    const vNF = valorNota(dto, emitente.regimeTributario);
 
     // Transporte
     const transporteXml = this.buildTransporteXml(dto.transporte);
@@ -195,7 +174,7 @@ export class SefazXmlBuilderService {
     const semPagamento = ['3', '4'].includes(finNFe) || (finNFe === '2' && vNF === 0);
     const pagamentoXml = semPagamento
       ? '<pag><detPag><tPag>90</tPag><vPag>0.00</vPag></detPag></pag>'
-      : this.buildPagamentoXml(dto.pagamentos, vNF);
+      : this.buildPagamentoXml(dto.pagamentos, vNF, dto.valorTroco);
 
     const infCpl = dto.informacoesComplementares
       ? `<infCpl>${escaparXml(dto.informacoesComplementares)}</infCpl>`
@@ -213,15 +192,15 @@ export class SefazXmlBuilderService {
       <cUF>${cUF}</cUF>
       <cNF>${cNF}</cNF>
       <natOp>${escaparXml(dto.naturezaOperacao)}</natOp>
-      <mod>55</mod>
+      <mod>${nfce ? '65' : '55'}</mod>
       <serie>${serie}</serie>
       <nNF>${numero}</nNF>
       <dhEmi>${dataEmissao}</dhEmi>
-      <dhSaiEnt>${dataSaidaEntrada}</dhSaiEnt>
+      ${nfce ? '' : `<dhSaiEnt>${dataSaidaEntrada}</dhSaiEnt>`}
       <tpNF>${tpNF}</tpNF>
       <idDest>${idDest}</idDest>
       <cMunFG>${emitente.codigoMunicipioIbge}</cMunFG>
-      <tpImp>1</tpImp>
+      <tpImp>${nfce ? '4' : '1'}</tpImp>
       <tpEmis>1</tpEmis>
       <cDV>${cDV}</cDV>
       <tpAmb>${tpAmb}</tpAmb>
@@ -251,26 +230,8 @@ export class SefazXmlBuilderService {
       <IE>${emitente.inscricaoEstadual.replace(/\D/g, '')}</IE>
       <CRT>${emitente.regimeTributario || '3'}</CRT>
     </emit>
-    <dest>
-      ${tagCpfCnpjDest}
-      <xNome>${escaparXml(xNomeDest)}</xNome>
-      <enderDest>
-        <xLgr>${escaparXml(dto.destinatario.logradouro)}</xLgr>
-        <nro>${escaparXml(dto.destinatario.numero)}</nro>
-        ${dto.destinatario.complemento ? `<xCpl>${escaparXml(dto.destinatario.complemento)}</xCpl>` : ''}
-        <xBairro>${escaparXml(dto.destinatario.bairro)}</xBairro>
-        <cMun>${dto.destinatario.codigoMunicipioIbge}</cMun>
-        <xMun>${escaparXml(dto.destinatario.municipio || dto.destinatario.uf)}</xMun>
-        <UF>${dto.destinatario.uf}</UF>
-        <CEP>${dto.destinatario.cep.replace(/\D/g, '')}</CEP>
-        <cPais>1058</cPais>
-        <xPais>Brasil</xPais>
-        ${foneDestTag}
-      </enderDest>
-      ${ieDestTag}
-      ${emailDestTag}
-    </dest>
-    ${this.buildLocalXml('retirada', dto.retirada, dto.destinatario.cpfCnpj)}${this.buildLocalXml('entrega', dto.entrega, dto.destinatario.cpfCnpj)}
+    ${this.buildDestinatarioXml(dto.destinatario, indIEDest, homologacao)}
+    ${this.buildLocalXml('retirada', dto.retirada, dto.destinatario?.cpfCnpj)}${this.buildLocalXml('entrega', dto.entrega, dto.destinatario?.cpfCnpj)}
     ${itensXml}
     <total>
       <ICMSTot>
@@ -305,7 +266,44 @@ export class SefazXmlBuilderService {
     ${this.buildIntermediadorXml(dto.intermediador)}
     ${infAdicXml}
   </infNFe>
+  ${nfce ? buildInfNfeSuplXml(chaveAcesso, emitente.uf, tpAmb, csc) : ''}
 </NFe>`.trim();
+  }
+
+  /** Grupo dest (E01). Na NFC-e, o grupo, o nome e o endereço são opcionais. */
+  private buildDestinatarioXml(
+    dest: DestinatarioDto | undefined,
+    indIEDest: string,
+    homologacao: boolean,
+  ): string {
+    if (!dest) return '';
+    const doc = dest.cpfCnpj.replace(/\D/g, '');
+    const nome = dest.nome && homologacao ? DEST_HOMOLOGACAO : dest.nome;
+    const ie =
+      indIEDest === '1' && dest.inscricaoEstadual ? `<IE>${dest.inscricaoEstadual.replace(/\D/g, '')}</IE>` : '';
+    return `<dest>
+      ${doc.length === 11 ? `<CPF>${doc}</CPF>` : `<CNPJ>${doc}</CNPJ>`}
+      ${nome ? `<xNome>${escaparXml(nome)}</xNome>` : ''}
+      ${dest.logradouro ? this.buildEnderecoDestXml(dest) : ''}
+      <indIEDest>${indIEDest}</indIEDest>${ie}
+      ${dest.email ? `<email>${escaparXml(dest.email)}</email>` : ''}
+    </dest>`;
+  }
+
+  private buildEnderecoDestXml(dest: DestinatarioDto): string {
+    return `<enderDest>
+        <xLgr>${escaparXml(dest.logradouro)}</xLgr>
+        <nro>${escaparXml(dest.numero)}</nro>
+        ${dest.complemento ? `<xCpl>${escaparXml(dest.complemento)}</xCpl>` : ''}
+        <xBairro>${escaparXml(dest.bairro)}</xBairro>
+        <cMun>${dest.codigoMunicipioIbge}</cMun>
+        <xMun>${escaparXml(dest.municipio || dest.uf)}</xMun>
+        <UF>${dest.uf}</UF>
+        <CEP>${dest.cep.replace(/\D/g, '')}</CEP>
+        <cPais>1058</cPais>
+        <xPais>Brasil</xPais>
+        ${dest.telefone ? `<fone>${dest.telefone.replace(/\D/g, '')}</fone>` : ''}
+      </enderDest>`;
   }
 
   private buildImpostoItemXml(
@@ -501,7 +499,7 @@ export class SefazXmlBuilderService {
     return `<cobr>${fatXml}${dupXml}</cobr>`;
   }
 
-  private buildPagamentoXml(pagamentos?: PagamentoItemDto[], vNF: number = 0): string {
+  private buildPagamentoXml(pagamentos?: PagamentoItemDto[], vNF: number = 0, troco?: number): string {
     if (!pagamentos || pagamentos.length === 0) {
       return `
     <pag>
@@ -526,7 +524,8 @@ export class SefazXmlBuilderService {
       )
       .join('');
 
-    return `<pag>${detPagXml}</pag>`;
+    const trocoXml = troco > 0 ? `<vTroco>${Number(troco).toFixed(2)}</vTroco>` : '';
+    return `<pag>${detPagXml}${trocoXml}</pag>`;
   }
 
   /** Grupo card (YA04). Sem dados da transação, o pagamento sai como não integrado. */
@@ -566,6 +565,54 @@ export class SefazXmlBuilderService {
   <cUF>${codigoUf}</cUF>
   <xServ>STATUS</xServ>
 </consStatServ>`.trim();
+  }
+
+  /**
+   * Monta o pedido de consulta da situação da nota (`<consSitNFe>`)
+   */
+  buildConsSitNfeXml(chaveAcesso: string, ambiente: string): string {
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<consSitNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <tpAmb>${ambiente}</tpAmb>
+  <xServ>CONSULTAR</xServ>
+  <chNFe>${chaveAcesso}</chNFe>
+</consSitNFe>`.trim();
+  }
+
+  /**
+   * Monta o pedido de inutilização de uma faixa de numeração (`<inutNFe>`), ainda sem assinatura
+   */
+  buildInutNfeXml(pedido: {
+    ambiente: string;
+    codigoUf: string;
+    ano: string; // 2 dígitos
+    cnpj: string;
+    modelo: string;
+    serie: number;
+    numeroInicial: number;
+    numeroFinal: number;
+    justificativa: string;
+  }): string {
+    const { ambiente, codigoUf, ano, modelo, serie, numeroInicial, numeroFinal } = pedido;
+    const cnpj = pedido.cnpj.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    const id =
+      `ID${codigoUf}${ano}${cnpj}${modelo}${String(serie).padStart(3, '0')}` +
+      `${String(numeroInicial).padStart(9, '0')}${String(numeroFinal).padStart(9, '0')}`;
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<inutNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <infInut Id="${id}">
+    <tpAmb>${ambiente}</tpAmb>
+    <xServ>INUTILIZAR</xServ>
+    <cUF>${codigoUf}</cUF>
+    <ano>${ano}</ano>
+    <CNPJ>${cnpj}</CNPJ>
+    <mod>${modelo}</mod>
+    <serie>${serie}</serie>
+    <nNFIni>${numeroInicial}</nNFIni>
+    <nNFFin>${numeroFinal}</nNFFin>
+    <xJust>${escaparXml(pedido.justificativa)}</xJust>
+  </infInut>
+</inutNFe>`.trim();
   }
 
   /**

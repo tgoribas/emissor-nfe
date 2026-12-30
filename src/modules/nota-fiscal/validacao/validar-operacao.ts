@@ -5,12 +5,14 @@ import { EmitenteEntity } from '../../emitente/entity/emitente.entity';
 import { aliquotaInterestadual, ehVendaInterestadual, errosDifal, temDifal } from '../../tributacao/difal';
 import { errosIcms } from '../../tributacao/icms';
 import { EmitirNfeDto, ItemNfeDto } from '../dto/emitir-nfe.dto';
-import { lerOperacao, Operacao } from './operacao';
-import { errosPagamento } from './validar-pagamento';
+import { ehNfce, lerOperacao, Operacao } from './operacao';
+import { errosPagamento, errosTroco } from './validar-pagamento';
 
-/** 4 (entrega em domicílio) exige DANFE simplificado, que o emissor não gera. */
+/** 4 (entrega em domicílio) exige DANFE simplificado, que o emissor não gera na NF-e. */
 const PRESENCAS = ['0', '1', '2', '3', '5', '9'];
-const PRESENCAS_A_DISTANCIA = ['2', '3', '9'];
+/** Rejeição 717. O 5 (fora do estabelecimento) é aceito pela SEFAZ, mas exige cMunFGIBS. */
+const PRESENCAS_NFCE = ['1', '4'];
+const PRESENCAS_A_DISTANCIA = ['2', '3', '4', '9'];
 const CFOP_VENDA_A_ORDEM = ['6118', '6119', '6122', '6123'];
 const CST_COM_ALIQUOTA = ['00', '10', '20', '70', '90'];
 
@@ -25,6 +27,7 @@ export function errosOperacao(
   dto.pagamentos?.forEach((pagamento) => erros.push(...errosPagamento(pagamento)));
 
   const regime = emitente.regimeTributario || '3';
+  erros.push(...errosTroco(dto, regime));
   dto.itens.forEach((item, indice) => {
     const doItem = [
       ...errosCfop(item, op),
@@ -38,8 +41,9 @@ export function errosOperacao(
 }
 
 function errosIntermediador(dto: EmitirNfeDto, op: Operacao): string[] {
-  if (!PRESENCAS.includes(op.indPres)) {
-    return [`presencaComprador ${op.indPres} não é aceita; use ${PRESENCAS.join(', ')}`];
+  const presencas = ehNfce(dto) ? PRESENCAS_NFCE : PRESENCAS;
+  if (!presencas.includes(op.indPres)) {
+    return [`presencaComprador ${op.indPres} não é aceita; use ${presencas.join(', ')}`];
   }
   const erros: string[] = [];
   const indicador = dto.indicadorIntermediador;
@@ -77,7 +81,7 @@ function errosLocais(dto: EmitirNfeDto, op: Operacao): string[] {
 function errosLocal(campo: 'entrega' | 'retirada', dto: EmitirNfeDto): string[] {
   const local = dto[campo];
   if (!local) return [];
-  if (dto.destinatario.uf === 'EX') return [`${campo} não é aceita com destinatário no exterior`];
+  if (dto.destinatario?.uf === 'EX') return [`${campo} não é aceita com destinatário no exterior`];
 
   const erros: string[] = [];
   if (!CODIGO_UF[local.uf]) {

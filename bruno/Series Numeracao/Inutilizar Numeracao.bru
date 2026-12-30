@@ -1,0 +1,36 @@
+meta {
+  name: Inutilizar Numeracao
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/series-numeracao/{{emitenteId}}/inutilizar
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "serie": 900,
+    "modelo": "55",
+    "numeroInicial": 1,
+    "numeroFinal": 1,
+    "justificativa": "Teste de inutilizacao via colecao Bruno"
+  }
+}
+
+docs {
+  Transmite a SEFAZ e nao tem volta: os numeros da faixa nunca mais podem ser usados.
+  Exige certificado cadastrado. Guarde o campo xml da resposta.
+}
+
+tests {
+  test("deve retornar status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

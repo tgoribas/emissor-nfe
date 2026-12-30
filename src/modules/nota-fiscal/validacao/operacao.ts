@@ -18,7 +18,24 @@ export interface Operacao {
   ufDestino: string;
 }
 
+export const ehNfce = (dto: Pick<EmitirNfeDto, 'modelo'>) => dto.modelo === '65';
+
+/** NFC-e: sempre venda interna a consumidor final não contribuinte (rejeições 706, 707, 715 e 716). */
+function lerOperacaoNfce(dto: EmitirNfeDto, uf: string): Operacao {
+  return {
+    tpNF: '1',
+    finNFe: '1',
+    idDest: '1',
+    indFinal: '1',
+    indPres: dto.presencaComprador || '1',
+    indIEDest: '9',
+    ufOrigem: uf,
+    ufDestino: uf,
+  };
+}
+
 export function lerOperacao(dto: EmitirNfeDto, emitente: Pick<EmitenteEntity, 'uf'>): Operacao {
+  if (ehNfce(dto)) return lerOperacaoNfce(dto, emitente.uf);
   const { indicadorIeDest, inscricaoEstadual } = dto.destinatario;
   const tpNF = dto.tipoDocumento || '1';
   const local = tpNF === '0' ? dto.retirada : dto.entrega;

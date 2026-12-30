@@ -1,0 +1,32 @@
+meta {
+  name: Cancelar NFSe
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/nfse/{{nfseId}}/cancelar
+  body: json
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+body:json {
+  {
+    "codigoMotivo": 1,
+    "justificativa": "Valor do serviço informado errado"
+  }
+}
+
+docs {
+  codigoMotivo: 1 erro na emissão, 2 serviço não prestado, 9 outros. Se a SEFIN recusar, a nota continua AUTORIZADA, com o motivo em mensagens.
+}
+
+tests {
+  test("deve retornar status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

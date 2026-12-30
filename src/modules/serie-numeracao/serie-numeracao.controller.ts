@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { SerieNumeracaoService } from './serie-numeracao.service';
+import { InutilizacaoService } from './inutilizacao.service';
 import { CreateSerieDto } from './dto/create-serie.dto';
+import { InutilizarNumeracaoDto } from './dto/inutilizar-numeracao.dto';
 import { EmitenteService } from '../emitente/emitente.service';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
@@ -12,6 +14,7 @@ export class SerieNumeracaoController {
   constructor(
     private readonly serieService: SerieNumeracaoService,
     private readonly emitenteService: EmitenteService,
+    private readonly inutilizacaoService: InutilizacaoService,
   ) {}
 
   @Post()
@@ -43,5 +46,15 @@ export class SerieNumeracaoController {
       body.tipoDocumento || TipoDocumentoFiscalEnum.NFE,
       body.ultimoNumero,
     );
+  }
+
+  @Post(':emitenteId/inutilizar')
+  async inutilizar(
+    @Param('emitenteId') emitenteId: string,
+    @TenantId() tenantId: string,
+    @Body() dto: InutilizarNumeracaoDto,
+  ) {
+    const emitente = await this.emitenteService.findByIdAndTenant(emitenteId, tenantId);
+    return this.inutilizacaoService.inutilizar(emitente, dto);
   }
 }

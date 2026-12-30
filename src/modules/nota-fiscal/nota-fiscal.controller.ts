@@ -3,7 +3,9 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Post,
+  Query,
   Res,
   UseGuards,
   HttpStatus,
@@ -34,6 +36,21 @@ export class NotaFiscalController {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline; filename="danfe_preview.pdf"');
     return res.status(HttpStatus.OK).send(pdfBuffer);
+  }
+
+  // Antes de ':id', para "referencia" não ser lida como o id de uma nota
+  @Get('referencia/:referencia')
+  async findByReferencia(
+    @Param('referencia') referencia: string,
+    @TenantId() tenantId: string,
+    @Query('emitenteId', new ParseUUIDPipe({ optional: true })) emitenteId?: string,
+  ) {
+    return this.notaFiscalService.findByReferencia(referencia, tenantId, emitenteId);
+  }
+
+  @Post(':id/consultar')
+  async consultar(@Param('id') id: string, @TenantId() tenantId: string) {
+    return this.notaFiscalService.consultar(id, tenantId);
   }
 
   @Get(':id/danfe')

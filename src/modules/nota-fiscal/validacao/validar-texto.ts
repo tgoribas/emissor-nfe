@@ -1,7 +1,7 @@
 import { caracteresInvalidos } from '../../../common/utils/texto-fiscal.util';
 
 /** Campos do payload que não vão para o XML. */
-const FORA_DO_XML = ['referenciaExterna', 'impostos'];
+const FORA_DO_XML = ['referenciaExterna', 'impostos', 'modelo'];
 const TEXTOS_EMITENTE = ['razaoSocial', 'nomeFantasia', 'logradouro', 'numero', 'bairro', 'municipio'];
 
 /** Textos da nota e do cadastro do emitente com caracteres que o schema da SEFAZ recusa. */

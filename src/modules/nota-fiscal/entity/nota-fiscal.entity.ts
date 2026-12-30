@@ -18,6 +18,7 @@ import { EventoFiscalEntity } from '../../evento-fiscal/entity/evento-fiscal.ent
 @Entity({ name: 'notas_fiscais' })
 @Index(['tenantId', 'emitenteId'])
 @Index(['chaveAcesso'])
+@Index('IDX_notas_fiscais_referencia', ['tenantId', 'referenciaExterna'])
 export class NotaFiscalEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -96,6 +97,10 @@ export class NotaFiscalEntity {
 
   @Column({ type: 'timestamp', nullable: true, name: 'dh_autorizacao' })
   dhAutorizacao: Date;
+
+  /** Cresce a cada envio. Só quem fez a última tentativa grava o resultado (ver EmissaoService). */
+  @Column({ type: 'int', default: 0, name: 'tentativas_envio' })
+  tentativasEnvio: number;
 
   @OneToMany(() => EventoFiscalEntity, (evento) => evento.notaFiscal)
   eventos: EventoFiscalEntity[];

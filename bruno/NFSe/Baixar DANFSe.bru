@@ -1,0 +1,25 @@
+meta {
+  name: Baixar DANFSe
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/nfse/{{nfseId}}/danfse
+  body: none
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+docs {
+  PDF da NFS-e autorizada ou cancelada. A resposta é o binário.
+}
+
+tests {
+  test("deve retornar status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

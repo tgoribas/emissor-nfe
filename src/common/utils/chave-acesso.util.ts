@@ -1,3 +1,5 @@
+import { formatarDataFiscal } from './data-fiscal.util';
+
 export interface ChaveAcesso {
   uf: string;
   /** Mês de emissão (AAAA-MM). */
@@ -17,6 +19,31 @@ export function calcularDvChave(chave43: string): number {
   }
   const resto = soma % 11;
   return resto < 2 ? 0 : 11 - resto;
+}
+
+/** Monta a chave de acesso de 44 dígitos, com o mês de emissão no horário de Brasília, como no dhEmi. */
+export function montarChaveAcesso(dados: {
+  codigoUf: string;
+  dataEmissao: Date;
+  cnpj: string;
+  modelo: string;
+  serie: number;
+  numero: number;
+  tipoEmissao: string;
+  codigoNumerico: string;
+}): string {
+  const [ano, mes] = formatarDataFiscal(dados.dataEmissao).split('-');
+  const chave43 =
+    dados.codigoUf +
+    ano.slice(2) +
+    mes +
+    dados.cnpj.replace(/\D/g, '').padStart(14, '0') +
+    dados.modelo +
+    String(dados.serie).padStart(3, '0') +
+    String(dados.numero).padStart(9, '0') +
+    dados.tipoEmissao +
+    dados.codigoNumerico.padStart(8, '0');
+  return `${chave43}${calcularDvChave(chave43)}`;
 }
 
 /** Valida e interpreta a chave de uma nota referenciada (NF-e, NFC-e ou CF-e SAT). */

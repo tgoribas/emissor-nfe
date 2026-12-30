@@ -1,0 +1,25 @@
+meta {
+  name: Buscar NFSe por Referencia
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/nfse/referencia/NFSE-BRUNO-001?emitenteId={{emitenteId}}
+  body: none
+  auth: none
+}
+
+headers {
+  x-api-key: {{apiKey}}
+}
+
+docs {
+  O emitenteId só é necessário quando mais de um emitente usa a mesma referência.
+}
+
+tests {
+  test("deve retornar status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

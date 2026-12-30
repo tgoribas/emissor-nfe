@@ -1,23 +1,48 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { SefazXmlBuilderService } from './service/sefaz-xml-builder.service';
 import { SefazSignerService } from './service/sefaz-signer.service';
 import { SefazClientService } from './service/sefaz-client.service';
 import { CertificadoService } from '../certificado/certificado.service';
 import { EmitenteService } from '../emitente/emitente.service';
+import { formatarDataFiscal } from '../../common/utils/data-fiscal.util';
 import { SefazServicoEnum } from './enum/sefaz-servico.enum';
 import { EmitirNfeDto } from '../nota-fiscal/dto/emitir-nfe.dto';
+import { EmitenteEntity } from '../emitente/entity/emitente.entity';
+import { CSTAT_ILEGIVEL, CSTAT_INUTILIZADA } from './constants/cstat.constant';
+import { lerGrupo, lerProtocolo, lerTag, lerTexto, Protocolo } from './resposta-sefaz';
 
-export interface SefazAutorizacaoResult {
+/** Nota pronta para o envio. Guardada antes de transmitir, para ser recuperada se a resposta se perder. */
+export interface NotaAssinada {
+  xmlGerado: string;
+  xmlAssinado: string;
+}
+
+/** Resultado do envio ou da consulta de uma nota. */
+export interface SefazSituacaoNota {
+  cStat: string;
+  xMotivo: string;
+  /** Protocolo de autorização ou denegação, quando a SEFAZ o devolve. */
+  protocolo?: Protocolo;
+  /** Evento de cancelamento registrado na SEFAZ (só na consulta). */
+  cancelamento?: { protocolo: string; justificativa?: string; xml: string };
+}
+
+export interface SefazInutilizacaoResult {
   sucesso: boolean;
   cStat: string;
   xMotivo: string;
   protocolo?: string;
-  dhAutorizacao?: Date;
-  chaveAcesso: string;
-  xmlGerado: string;
-  xmlAssinado: string;
-  xmlProtocolado?: string;
-  respostaSefazRaw: any;
+  dhRecbto?: string;
+  /** ProcInutNFe: pedido assinado e resposta. O emitente deve guardá-lo. */
+  xml?: string;
+}
+
+export interface FaixaInutilizacao {
+  modelo: string;
+  serie: number;
+  numeroInicial: number;
+  numeroFinal: number;
+  justificativa: string;
 }
 
 export interface SefazEventoResult {
@@ -49,115 +74,116 @@ export class SefazService {
     return (ambienteEmitente || process.env.SEFAZ_DEFAULT_AMBIENTE || '2') as '1' | '2';
   }
 
-  /**
-   * Consulta o Status do Serviço da SEFAZ para o Emitente informado
-   */
-  async consultarStatusServico(emitenteId: string, tenantId: string) {
-    const emitente = await this.emitenteService.findByIdAndTenant(emitenteId, tenantId);
-    const { certPem, keyPem, pfxBuffer, senha } =
-      await this.certificadoService.getCertificadoPem(emitenteId);
-
-    const ambienteEfetivo = this.getAmbienteEfetivo(emitente.ambienteSefaz);
-    const cUF = emitente.codigoMunicipioIbge.substring(0, 2);
-    const xml = this.xmlBuilder.buildConsStatServXml(cUF, ambienteEfetivo);
-
+  /** Envia o XML com o certificado do emitente, ao web service do modelo informado. */
+  private async enviar(emitente: EmitenteEntity, servico: SefazServicoEnum, xml: string, modelo: string) {
+    const { certPem, keyPem, pfxBuffer, senha } = await this.certificadoService.getCertificadoPem(emitente.id);
     return this.client.sendSoapRequest(
-      ambienteEfetivo,
+      this.getAmbienteEfetivo(emitente.ambienteSefaz),
       emitente.uf,
-      SefazServicoEnum.STATUS_SERVICO,
+      servico,
       xml,
       pfxBuffer,
       senha,
       certPem,
       keyPem,
+      modelo,
     );
   }
 
   /**
-   * Constrói, assina e transmite uma NF-e para a SEFAZ, processando o retorno e montando o nfeProc
+   * Consulta o Status do Serviço da SEFAZ para o Emitente informado
    */
-  async transmitirNfe(
+  async consultarStatusServico(emitenteId: string, tenantId: string, modelo = '55') {
+    const emitente = await this.emitenteService.findByIdAndTenant(emitenteId, tenantId);
+    const cUF = emitente.codigoMunicipioIbge.substring(0, 2);
+    const xml = this.xmlBuilder.buildConsStatServXml(cUF, this.getAmbienteEfetivo(emitente.ambienteSefaz));
+    return this.enviar(emitente, SefazServicoEnum.STATUS_SERVICO, xml, modelo);
+  }
+
+  /** Monta e assina a nota, sem enviar. Um erro aqui (certificado, assinatura) garante que nada foi transmitido. */
+  async prepararNota(
     chaveAcesso: string,
     numero: number,
     serie: number,
-    emitenteId: string,
-    tenantId: string,
+    emitente: EmitenteEntity,
     dto: EmitirNfeDto,
-  ): Promise<SefazAutorizacaoResult> {
-    const emitente = await this.emitenteService.findByIdAndTenant(emitenteId, tenantId);
-    const { certPem, keyPem, pfxBuffer, senha } =
-      await this.certificadoService.getCertificadoPem(emitenteId);
-    const ambienteEfetivo = this.getAmbienteEfetivo(emitente.ambienteSefaz);
+  ): Promise<NotaAssinada> {
+    // getCertificadoPem recusa certificado vencido antes de a nota sair
+    const { pfxBuffer, senha } = await this.certificadoService.getCertificadoPem(emitente.id);
+    const csc = dto.modelo === '65' ? await this.emitenteService.getCsc(emitente.id) : undefined;
+    const xmlGerado = this.xmlBuilder.buildNfeXml(chaveAcesso, numero, serie, emitente, dto, csc);
+    return { xmlGerado, xmlAssinado: this.signer.signXml(xmlGerado, pfxBuffer, senha) };
+  }
 
-    // 1. Gera XML não-assinado
-    const xmlNfe = this.xmlBuilder.buildNfeXml(
-      chaveAcesso,
-      numero,
-      serie,
-      emitente,
-      dto,
-    );
-
-    // 2. Assina digitalmente o XML com o Certificado A1
-    const xmlAssinado = this.signer.signXml(xmlNfe, pfxBuffer, senha);
-
-    // 3. Monta o lote de envio enviNFe (síncrono = true)
+  /**
+   * Transmite a nota assinada em lote síncrono de uma nota.
+   * Um erro aqui não garante nada: a SEFAZ pode ter autorizado a nota e a resposta ter se perdido.
+   */
+  async autorizar(emitente: EmitenteEntity, xmlAssinado: string, modelo: string): Promise<SefazSituacaoNota> {
     const idLote = String(Date.now()).substring(0, 15);
     const xmlLote = this.xmlBuilder.buildEnviNfeXml(xmlAssinado, idLote, true);
+    const { rawXml } = await this.enviar(emitente, SefazServicoEnum.AUTORIZACAO, xmlLote, modelo);
+    const protocolo = lerProtocolo(rawXml);
+    // O cStat da nota fica no protocolo; o do lote só vale quando ela não chegou a ser processada
+    return { ...this.lerSituacao(protocolo?.xml ?? lerGrupo(rawXml, 'retEnviNFe')), protocolo };
+  }
 
-    // 4. Envia via SOAP mTLS para a SEFAZ
-    const respostaSefaz = await this.client.sendSoapRequest(
-      ambienteEfetivo,
-      emitente.uf,
-      SefazServicoEnum.AUTORIZACAO,
-      xmlLote,
-      pfxBuffer,
-      senha,
-      certPem,
-      keyPem,
+  /** Consulta a situação da nota pela chave de acesso (NFeConsultaProtocolo4). */
+  async consultarNota(emitente: EmitenteEntity, chaveAcesso: string): Promise<SefazSituacaoNota> {
+    const xml = this.xmlBuilder.buildConsSitNfeXml(chaveAcesso, this.getAmbienteEfetivo(emitente.ambienteSefaz));
+    const { rawXml } = await this.enviar(
+      emitente,
+      SefazServicoEnum.CONSULTA_PROTOCOLO,
+      xml,
+      chaveAcesso.substring(20, 22),
     );
-
-    // 5. Extrai as informações de retorno da SEFAZ
-    const parsedData = respostaSefaz.data;
-    const { cStat, xMotivo, protocolo, dhRecbto, digVal, verAplic } =
-      this.extrairDadosAutorizacao(parsedData);
-
-    let xmlProtocolado: string | undefined = undefined;
-    const sucesso = cStat === '100';
-
-    if (sucesso && protocolo) {
-      // Monta o XML protocolado oficial nfeProc
-      const xmlSemDeclaration = xmlAssinado.replace(/<\?xml.*?\?>/, '').trim();
-      xmlProtocolado = `<?xml version="1.0" encoding="UTF-8"?>
-<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
-  ${xmlSemDeclaration}
-  <protNFe versao="4.00">
-    <infProt>
-      <tpAmb>${ambienteEfetivo}</tpAmb>
-      <verAplic>${verAplic || '1.0'}</verAplic>
-      <chNFe>${chaveAcesso}</chNFe>
-      <dhRecbto>${dhRecbto || new Date().toISOString()}</dhRecbto>
-      <nProt>${protocolo}</nProt>
-      <digVal>${digVal || ''}</digVal>
-      <cStat>${cStat}</cStat>
-      <xMotivo>${xMotivo}</xMotivo>
-    </infProt>
-  </protNFe>
-</nfeProc>`.trim();
-    }
-
+    const retorno = lerGrupo(rawXml, 'retConsSitNFe');
     return {
-      sucesso,
-      cStat,
-      xMotivo,
-      protocolo,
-      dhAutorizacao: dhRecbto ? new Date(dhRecbto) : new Date(),
-      chaveAcesso,
-      xmlGerado: xmlNfe,
-      xmlAssinado,
-      xmlProtocolado,
-      respostaSefazRaw: respostaSefaz,
+      ...this.lerSituacao(retorno),
+      protocolo: lerProtocolo(retorno),
+      cancelamento: this.lerCancelamento(retorno),
     };
+  }
+
+  /** Inutiliza uma faixa de numeração não usada (NFeInutilizacao4). */
+  async inutilizar(emitente: EmitenteEntity, faixa: FaixaInutilizacao): Promise<SefazInutilizacaoResult> {
+    const { pfxBuffer, senha } = await this.certificadoService.getCertificadoPem(emitente.id);
+    const pedido = this.xmlBuilder.buildInutNfeXml({
+      ...faixa,
+      ambiente: this.getAmbienteEfetivo(emitente.ambienteSefaz),
+      codigoUf: emitente.codigoMunicipioIbge.substring(0, 2),
+      ano: formatarDataFiscal(new Date()).substring(2, 4),
+      cnpj: emitente.cnpj,
+    });
+    const assinado = this.signer.signXml(pedido, pfxBuffer, senha).replace(/<\?xml.*?\?>/, '');
+    const { rawXml } = await this.enviar(emitente, SefazServicoEnum.INUTILIZACAO, assinado, faixa.modelo);
+    const retorno = lerGrupo(rawXml, 'retInutNFe');
+    const situacao = this.lerSituacao(retorno);
+    const sucesso = situacao.cStat === CSTAT_INUTILIZADA;
+    return {
+      ...situacao,
+      sucesso,
+      protocolo: lerTag(retorno, 'nProt'),
+      dhRecbto: lerTag(retorno, 'dhRecbto'),
+      xml: sucesso
+        ? `<?xml version="1.0" encoding="UTF-8"?>\n<ProcInutNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">${assinado}${retorno}</ProcInutNFe>`
+        : undefined,
+    };
+  }
+
+  private lerSituacao(retorno?: string): { cStat: string; xMotivo: string } {
+    return {
+      cStat: lerTag(retorno, 'cStat') || CSTAT_ILEGIVEL,
+      xMotivo: lerTexto(retorno, 'xMotivo') || 'Resposta SEFAZ não identificada',
+    };
+  }
+
+  /** 110111 = cancelamento; 110112 = cancelamento por substituição (NFC-e). */
+  private lerCancelamento(retorno?: string): SefazSituacaoNota['cancelamento'] {
+    const eventos = retorno?.match(/<(?:\w+:)?procEventoNFe[\s\S]*?<\/(?:\w+:)?procEventoNFe>/g) || [];
+    const evento = eventos.find((e) => ['110111', '110112'].includes(lerTag(e, 'tpEvento')));
+    const protocolo = evento && lerTag(lerGrupo(evento, 'retEvento'), 'nProt');
+    return protocolo ? { protocolo, justificativa: lerTexto(evento, 'xJust'), xml: evento } : undefined;
   }
 
   /**
@@ -172,8 +198,7 @@ export class SefazService {
     detalheEventoXml: string,
   ): Promise<SefazEventoResult> {
     const emitente = await this.emitenteService.findByIdAndTenant(emitenteId, tenantId);
-    const { certPem, keyPem, pfxBuffer, senha } =
-      await this.certificadoService.getCertificadoPem(emitenteId);
+    const { pfxBuffer, senha } = await this.certificadoService.getCertificadoPem(emitenteId);
     const ambienteEfetivo = this.getAmbienteEfetivo(emitente.ambienteSefaz);
     const cUF = emitente.codigoMunicipioIbge.substring(0, 2);
 
@@ -196,20 +221,18 @@ export class SefazService {
     const xmlEnvEvento = this.xmlBuilder.buildEnvEventoXml(xmlEventoAssinado, idLote);
 
     // 4. Envia via WebService RECEPCAO_EVENTO
-    const respostaSefaz = await this.client.sendSoapRequest(
-      ambienteEfetivo,
-      emitente.uf,
+    const respostaSefaz = await this.enviar(
+      emitente,
       SefazServicoEnum.RECEPCAO_EVENTO,
       xmlEnvEvento,
-      pfxBuffer,
-      senha,
-      certPem,
-      keyPem,
+      chaveAcesso.substring(20, 22),
     );
 
     // 5. Processa Retorno
     const parsedData = respostaSefaz.data;
-    const { cStat, xMotivo, nProtEvento, dhRegEvento } = this.extrairDadosEvento(parsedData);
+    const { cStat, xMotivo, dhRegEvento, ...dados } = this.extrairDadosEvento(parsedData);
+    // O parser perde dígitos dos protocolos de 17 posições (NFC-e de SP)
+    const nProtEvento = lerTag(lerGrupo(respostaSefaz.rawXml, 'retEvento'), 'nProt') || dados.nProtEvento;
 
     const sucesso = ['135', '136'].includes(cStat);
 
@@ -246,41 +269,6 @@ export class SefazService {
       xmlNfe,
       xmlAssinado,
     };
-  }
-
-  private extrairDadosAutorizacao(data: any): {
-    cStat: string;
-    xMotivo: string;
-    protocolo?: string;
-    dhRecbto?: string;
-    digVal?: string;
-    verAplic?: string;
-  } {
-    try {
-      // Localiza o nó retEnviNFe ou nfeResultMsg
-      const envelope = data?.Envelope || data;
-      const body = envelope?.Body || envelope;
-      const nfeResult =
-        body?.nfeAutorizacaoLoteResult ||
-        body?.nfeResultMsg ||
-        body?.retEnviNFe ||
-        body;
-
-      const retEnviNFe = nfeResult?.retEnviNFe || nfeResult;
-      const protNFe = retEnviNFe?.protNFe || retEnviNFe;
-      const infProt = protNFe?.infProt || protNFe;
-
-      const cStat = String(infProt?.cStat || retEnviNFe?.cStat || '999');
-      const xMotivo = String(infProt?.xMotivo || retEnviNFe?.xMotivo || 'Resposta SEFAZ não identificada');
-      const protocolo = infProt?.nProt ? String(infProt.nProt) : undefined;
-      const dhRecbto = infProt?.dhRecbto ? String(infProt.dhRecbto) : undefined;
-      const digVal = infProt?.digVal ? String(infProt.digVal) : undefined;
-      const verAplic = infProt?.verAplic ? String(infProt.verAplic) : undefined;
-
-      return { cStat, xMotivo, protocolo, dhRecbto, digVal, verAplic };
-    } catch (e) {
-      return { cStat: '999', xMotivo: `Erro ao interpretar resposta SEFAZ: ${e.message}` };
-    }
   }
 
   private extrairDadosEvento(data: any): {

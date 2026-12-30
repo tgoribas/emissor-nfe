@@ -68,3 +68,21 @@ describe('SefazSignerService', () => {
     expect(crypto.createVerify('RSA-SHA1').update(signedInfo, 'utf8').verify(publicKey, valor, 'base64')).toBe(true);
   });
 });
+
+it('assina o pedido de inutilização dentro de inutNFe', () => {
+  const ns = 'http://www.portalfiscal.inf.br/nfe';
+  const xml = new SefazSignerService().signXml(
+    `<inutNFe xmlns="${ns}" versao="4.00"><infInut Id="ID1"><xServ>INUTILIZAR</xServ></infInut></inutNFe>`, pfx, '123',
+  );
+  expect(xml).toContain(`<DigestValue>${sha1(`<infInut xmlns="${ns}" Id="ID1"><xServ>INUTILIZAR</xServ></infInut>`)}</DigestValue>`);
+  expect(xml).toMatch(/<\/infInut><Signature.*<\/Signature><\/inutNFe>$/);
+});
+
+it('deixa infNFeSupl fora do hash e antes da assinatura', () => {
+  const ns = 'http://www.portalfiscal.inf.br/nfe';
+  const xml = new SefazSignerService().signXml(
+    `<NFe xmlns="${ns}"><infNFe Id="NFe1"><a>1</a></infNFe><infNFeSupl><qrCode>x</qrCode></infNFeSupl></NFe>`, pfx, '123',
+  );
+  expect(xml).toContain(`<DigestValue>${sha1(`<infNFe xmlns="${ns}" Id="NFe1"><a>1</a></infNFe>`)}</DigestValue>`);
+  expect(xml).toMatch(/<\/infNFe><infNFeSupl>.*<\/infNFeSupl><Signature.*<\/Signature><\/NFe>$/);
+});

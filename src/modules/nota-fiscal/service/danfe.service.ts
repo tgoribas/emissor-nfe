@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { gerarPDF } from 'nfe-danfe-pdf';
+import { gerarCupomNfce } from './cupom-nfce';
 
 /**
  * A biblioteca do DANFE não imprime os grupos retirada e entrega. Põe os endereços nas
@@ -39,11 +40,12 @@ export class DanfeService {
   }
 
   /**
-   * Gera o Buffer PDF do DANFE a partir do XML da NF-e (protocolado ou assinado)
+   * Gera o Buffer PDF do DANFE a partir do XML da NF-e ou da NFC-e (protocolado ou assinado)
    */
-  async gerarDanfePdf(xmlNfeOuProc: string): Promise<Buffer> {
+  async gerarDanfePdf(xmlNfeOuProc: string, cancelada = false): Promise<Buffer> {
     try {
       let xmlParaGerar = xmlNfeOuProc.trim();
+      if (xmlParaGerar.includes('<mod>65</mod>')) return await gerarCupomNfce(xmlParaGerar, cancelada);
 
       // Se for um XML sem o envelope <nfeProc>, encapsulamos para gerar o preview
       if (!xmlParaGerar.includes('<nfeProc')) {

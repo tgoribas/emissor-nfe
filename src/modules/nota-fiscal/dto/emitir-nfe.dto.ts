@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -73,6 +74,69 @@ export class DestinatarioDto {
   telefone?: string;
 
   @IsString()
+  @IsOptional()
+  email?: string;
+}
+
+/** Na NFC-e, o documento basta. O endereço é opcional, mas vai completo ou não vai. */
+export class DestinatarioNfceDto {
+  @IsString()
+  @IsNotEmpty()
+  cpfCnpj: string;
+
+  @IsString()
+  @Length(2, 60)
+  @IsOptional()
+  nome?: string;
+
+  @IsString()
+  @IsOptional()
+  indicadorIeDest?: string; // só 9: a NFC-e é para não contribuinte
+
+  @IsString()
+  @Length(2, 60)
+  @IsOptional()
+  logradouro?: string;
+
+  @IsString()
+  @Length(1, 60)
+  @IsOptional()
+  numero?: string;
+
+  @IsString()
+  @Length(1, 60)
+  @IsOptional()
+  complemento?: string;
+
+  @IsString()
+  @Length(2, 60)
+  @IsOptional()
+  bairro?: string;
+
+  @Matches(/^\d{7}$/, { message: 'codigoMunicipioIbge deve ter 7 dígitos' })
+  @IsOptional()
+  codigoMunicipioIbge?: string;
+
+  @IsString()
+  @Length(2, 60)
+  @IsOptional()
+  municipio?: string;
+
+  @IsString()
+  @Length(2, 2)
+  @IsOptional()
+  uf?: string;
+
+  @Matches(/^\d{5}-?\d{3}$/, { message: 'cep deve ter 8 dígitos' })
+  @IsOptional()
+  cep?: string;
+
+  @Matches(/^(\D*\d){6,14}\D*$/, { message: 'telefone deve ter de 6 a 14 dígitos' })
+  @IsOptional()
+  telefone?: string;
+
+  @IsString()
+  @Length(1, 60)
   @IsOptional()
   email?: string;
 }
@@ -195,6 +259,17 @@ export class ItemNfeDto {
   @IsNumber()
   @IsOptional()
   icmsValorTotal?: number;
+
+  // Simples Nacional com permissão de crédito (CSOSN 101)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsPercentualCreditoSn?: number; // pCredSN: alíquota aplicável de cálculo do crédito
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  icmsValorCreditoSn?: number; // vCredICMSSN
 
   // FCP da operação própria (CST 00, 10, 20, 70 e 90)
   @IsNumber()
@@ -698,6 +773,18 @@ export class EmitirNfeDto {
   @IsOptional()
   referenciaExterna?: string;
 
+  @IsIn(['55', '65'])
+  @IsOptional()
+  modelo?: string; // 55 = NF-e (padrão), 65 = NFC-e
+
+  /**
+   * Com true, a referenciaExterna identifica a nota: repetir a chamada não emite outra, e
+   * rejeição ou falha de comunicação volta como 201 com o status, em vez de 400.
+   */
+  @IsBoolean()
+  @IsOptional()
+  idempotente?: boolean;
+
   @IsInt()
   @Min(1)
   @IsOptional()
@@ -726,7 +813,7 @@ export class EmitirNfeDto {
 
   @IsString()
   @IsOptional()
-  presencaComprador?: string; // 0, 1, 2 (internet), 3 (teleatendimento), 5, 9
+  presencaComprador?: string; // 0, 1, 2 (internet), 3 (teleatendimento), 5, 9; na NFC-e, 1 ou 4 (entrega em domicílio)
 
   @IsIn(['0', '1'])
   @IsOptional()
@@ -754,9 +841,10 @@ export class EmitirNfeDto {
   @IsNotEmpty()
   naturezaOperacao: string;
 
+  // Obrigatório na NF-e (conferido em validarNota) e opcional na NFC-e
   @ValidateNested()
-  @Type(() => DestinatarioDto)
-  destinatario: DestinatarioDto;
+  @Type((opcoes) => (opcoes?.object?.modelo === '65' ? DestinatarioNfceDto : DestinatarioDto))
+  destinatario?: DestinatarioDto;
 
   @IsObject()
   @IsOptional()
@@ -800,6 +888,11 @@ export class EmitirNfeDto {
   @ValidateNested({ each: true })
   @Type(() => PagamentoItemDto)
   pagamentos?: PagamentoItemDto[];
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  valorTroco?: number; // vTroco: soma dos pagamentos menos o total da nota
 
   @IsObject()
   @IsOptional()
