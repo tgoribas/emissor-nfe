@@ -8,7 +8,7 @@ import { formatarDataFiscal } from '../../common/utils/data-fiscal.util';
 import { SefazServicoEnum } from './enum/sefaz-servico.enum';
 import { EmitirNfeDto } from '../nota-fiscal/dto/emitir-nfe.dto';
 import { EmitenteEntity } from '../emitente/entity/emitente.entity';
-import { CSTAT_ILEGIVEL, CSTAT_INUTILIZADA } from './constants/cstat.constant';
+import { CSTAT_EVENTO_ACEITO, CSTAT_ILEGIVEL, CSTAT_INUTILIZADA } from './constants/cstat.constant';
 import { lerGrupo, lerProtocolo, lerTag, lerTexto, Protocolo } from './resposta-sefaz';
 
 /** Nota pronta para o envio. Guardada antes de transmitir, para ser recuperada se a resposta se perder. */
@@ -234,7 +234,7 @@ export class SefazService {
     // O parser perde dígitos dos protocolos de 17 posições (NFC-e de SP)
     const nProtEvento = lerTag(lerGrupo(respostaSefaz.rawXml, 'retEvento'), 'nProt') || dados.nProtEvento;
 
-    const sucesso = ['135', '136'].includes(cStat);
+    const sucesso = CSTAT_EVENTO_ACEITO.includes(cStat);
 
     return {
       sucesso,

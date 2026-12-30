@@ -2,6 +2,8 @@
 export const CSTAT_AUTORIZADA = ['100', '120', '150'];
 /** 151 e 155 = cancelamento fora do prazo. */
 export const CSTAT_CANCELADA = ['101', '151', '155'];
+/** Evento aceito. 136 = registrado sem vínculo com a nota; 155 = cancelamento homologado fora do prazo. */
+export const CSTAT_EVENTO_ACEITO = ['135', '136', '155'];
 export const CSTAT_DENEGADA = ['110', '205', '301', '302', '303'];
 export const CSTAT_DUPLICIDADE = '204';
 export const CSTAT_NAO_CONSTA = '217';
