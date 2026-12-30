@@ -122,6 +122,14 @@ Sobe o PostgreSQL e a API juntos. A API só inicia após o banco passar no healt
 docker compose up -d --build
 ```
 
+Para atualizar um servidor que já está rodando, com a `main` publicada no GitHub:
+
+```bash
+./scripts/deploy.sh
+```
+
+O script faz backup do banco em `~/backups-nfe`, baixa a `main`, gera a nova versão, aplica as migrations (exige `DB_MIGRATIONS_RUN=true` no `.env`) e confere se a API voltou. Se algo falhar, ele para e mostra o motivo.
+
 #### Opção B — Modo Desenvolvimento (hot-reload)
 
 Suba apenas o container do PostgreSQL e rode a API localmente com watch:
